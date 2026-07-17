@@ -194,8 +194,9 @@ class _TimerScreenState extends State<TimerScreen>
         timerProvider.sets *
         (TimerProvider.defaultWorkTime + TimerProvider.defaultRestTime);
 
-    // 칼로리 계산 (대략 분당 10kcal로 추정)
-    final calories = (workoutDuration / 60) * 10;
+    // 칼로리 계산 (MET 기반: 타바타 평균 12 MET, 체중 70kg 가정)
+    // 실제: MET × 체중(kg) × 시간(시간) = 12 × 70 × (workoutDuration/3600)
+    final calories = (12.0 * 70.0 * workoutDuration / 3600.0).roundToDouble();
 
     final session = WorkoutSession(
       id: DateTime.now().millisecondsSinceEpoch.toString(),

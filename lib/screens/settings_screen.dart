@@ -173,7 +173,7 @@ class SettingsScreen extends StatelessWidget {
                           iconColor: AppColors.accentGreen,
                           title: '버전',
                           trailing: Text(
-                            '1.0.0',
+                            '1.0.2',
                             style: TextStyle(
                               color: isDark
                                   ? Colors.grey[400]

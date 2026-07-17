@@ -283,7 +283,20 @@ class TimerProvider with ChangeNotifier {
 
   void resumeTimer() {
     if (_state != TimerState.paused) return;
-    startTimer();
+    _state = TimerState.running;
+    _soundService.init();
+    // paused 상태에서 resume이므로 startTimer() 호출하지 않고 타이머만 재개
+    _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_currentTime <= 0) {
+        _moveToNextInterval();
+      } else {
+        _currentTime--;
+        _totalTime--;
+        _playTickSound();
+      }
+      notifyListeners();
+    });
+    notifyListeners();
   }
 
   /// 정리운동 건너뛰고 운동 완료 처리
