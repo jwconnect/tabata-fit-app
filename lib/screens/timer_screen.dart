@@ -11,6 +11,20 @@ import '../utils/app_theme.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/timer_ring_painter.dart';
 
+// ── 인터벌 타이머 로직 기준선 분석 (측정: grep 기준) ─────────────────────────
+// 이 화면(timer_screen.dart)은 카운트다운 상태 머신을 소유하지 않고, 오직
+// Consumer<TimerProvider>로 관찰만 한다. 실제 로직은 timer_provider.dart에 있다.
+//
+//  · Timer.periodic 사용 위치         : 이 파일 0개  (timer_provider.dart 2개: start/resume)
+//  · _moveToNextInterval/_moveToNext  : 이 파일 0개  (timer_provider.dart 3개: 정의1+호출2)
+//  · DateTime.now 사용 위치           : 이 파일 3개  (_saveWorkoutSession: id/date/workoutId,
+//                                        아래 202~204행 부근. 세션 저장 전용, 타이머 전환과 무관)
+//
+// 백그라운드 동기화: 벽시계(DateTime.now) 기반 경과시간 재계산 없음. TimerProvider는
+// 매 1초 _currentTime--/_totalTime-- 순수 감산만 하므로, 백그라운드/화면꺼짐에서
+// Timer.periodic이 OS에 정지되면 그만큼 시간이 밀린다(드리프트 미보정). → cap3 공백 지점.
+// 기준선 측정 코드(테스트): test/timer_logic_test.dart 참조.
+// ─────────────────────────────────────────────────────────────────────────────
 class TimerScreen extends StatefulWidget {
   const TimerScreen({super.key});
 
