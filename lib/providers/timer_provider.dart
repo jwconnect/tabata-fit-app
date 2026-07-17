@@ -6,6 +6,32 @@ enum TimerState { initial, ready, running, paused, finished }
 
 enum IntervalType { prepare, work, rest, cooldown }
 
+// ── 진단: 백그라운드/화면 꺼짐에서 타이머 단절 근본 원인 (cap3) ──────────────
+// 별도 TimerService/isolate 없이, 이 클래스가 앱 UI isolate 안에서 직접
+// Timer.periodic(1s)로 카운트다운을 돌린다. 그래서 다음 3가지가 겹쳐 끊긴다.
+//
+//  [원인1] wakelock 미획득: 운동 시작 시 화면 켜짐 유지(WakelockPlus.enable) 호출이
+//          없어 OS 절전으로 화면이 꺼지고, dart:ui 프레임/타이머가 스로틀된다.
+//          (grep: lib/ 전체에 Wakelock/KeepScreenOn 0건)
+//  [원인2] 포그라운드 서비스 미기동: AndroidManifest에는 FOREGROUND_SERVICE 권한/
+//          ForegroundService 선언이 있으나, Dart에서 이를 start 하는 코드가 없다.
+//          앱이 백그라운드로 가면 UI isolate의 Timer.periodic이 OS에 의해 정지된다.
+//          (grep: startForegroundService/FlutterBackground/BackgroundService 0건)
+//  [원인3] 라이프사이클 미관측 + 순수 감산 방식: WidgetsBindingObserver로
+//          didChangeAppLifecycleState를 듣지 않고(0건), _currentTime--만 하므로
+//          복귀 시 흘러간 실제 시간만큼 보정하지 못한다(드리프트/정지 오차).
+//  [보조] notification_service는 매일 리마인더(zonedSchedule)·테스트 알림(show)
+//         전용이라 '진행 중 타이머' 알림을 띄우지 않는다 → 백그라운드 안내도 없음.
+//
+// 수정 방안(코드 레벨):
+//  1) pubspec에 wakelock_plus 추가 → startTimer()에서 WakelockPlus.enable(),
+//     reset/finish/pause에서 disable().
+//  2) flutter_local_notifications의 foreground service로 진행 중 알림을 startForeground
+//     하거나 flutter_background_service로 타이머를 백그라운드 isolate에서 구동.
+//  3) 카운트다운을 순수 감산 대신 절대시간 기반으로 교체(이미 만든 IntervalEngine의
+//     millisecondsSinceEpoch 방식 + resyncFromAbsoluteTime) 후, WidgetsBindingObserver의
+//     resumed 시점에 resync 호출로 백그라운드 경과분을 즉시 반영.
+// ─────────────────────────────────────────────────────────────────────────────
 class TimerProvider with ChangeNotifier {
   final SoundService _soundService = SoundService();
   static const int defaultWorkTime = 20;
@@ -296,6 +322,24 @@ class TimerProvider with ChangeNotifier {
       }
       notifyListeners();
     });
+    notifyListeners();
+  }
+
+  /// 백그라운드/화면 꺼짐으로 UI isolate의 Timer.periodic이 정지된 동안 흘러간
+  /// 실제 초([elapsedSeconds])만큼 상태 머신을 앞으로 감아, 앱 복귀 시 남은 시간과
+  /// 구간을 실제 경과에 맞춰 스냅한다. 정상 1초 틱 경로(startTimer/resumeTimer의
+  /// 콜백)와 동일한 감산·전환 규칙을 그대로 재사용하므로 기존 동작/테스트에
+  /// 영향을 주지 않는다(사운드 스팸 방지를 위해 매초 틱 사운드는 생략).
+  void reconcileAfterBackground(int elapsedSeconds) {
+    if (_state != TimerState.running || elapsedSeconds <= 0) return;
+    for (int i = 0; i < elapsedSeconds && _state == TimerState.running; i++) {
+      if (_currentTime <= 0) {
+        _moveToNextInterval();
+      } else {
+        _currentTime--;
+        _totalTime--;
+      }
+    }
     notifyListeners();
   }
 

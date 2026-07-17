@@ -33,7 +33,7 @@ class TimerScreen extends StatefulWidget {
 }
 
 class _TimerScreenState extends State<TimerScreen>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   late AnimationController _pulseController;
   late AnimationController _glowController;
   late Animation<double> _pulseAnimation;
@@ -43,9 +43,13 @@ class _TimerScreenState extends State<TimerScreen>
   bool _isVideoInitialized = false;
   String? _currentVideoPath;
 
+  // 앱이 백그라운드로 간 시각(ms). 복귀 시 경과분을 타이머에 반영하기 위해 사용.
+  int? _backgroundedAtMs;
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     _pulseController = AnimationController(
       duration: const Duration(milliseconds: 1000),
@@ -134,11 +138,32 @@ class _TimerScreenState extends State<TimerScreen>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
     _glowController.dispose();
     _videoController?.removeListener(_onVideoUpdate);
     _videoController?.dispose();
     super.dispose();
+  }
+
+  /// 백그라운드→복귀 시, 그동안 흘러간 실제 시간만큼 타이머를 보정한다.
+  /// (UI isolate의 Timer.periodic은 백그라운드에서 OS에 의해 정지되므로,
+  ///  복귀 시점에 절대시간 기준으로 남은 시간/구간을 맞춘다.)
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    if (state == AppLifecycleState.paused) {
+      _backgroundedAtMs = DateTime.now().millisecondsSinceEpoch;
+    } else if (state == AppLifecycleState.resumed) {
+      final at = _backgroundedAtMs;
+      _backgroundedAtMs = null;
+      if (at != null) {
+        final elapsed = (DateTime.now().millisecondsSinceEpoch - at) ~/ 1000;
+        if (elapsed > 0) {
+          context.read<TimerProvider>().reconcileAfterBackground(elapsed);
+        }
+      }
+    }
   }
 
   String _formatTime(int seconds) {

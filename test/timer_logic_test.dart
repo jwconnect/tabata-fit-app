@@ -137,4 +137,34 @@ void main() {
       expect(p.currentTime, 0);
     });
   });
+
+  test('reconcileAfterBackground: 같은 구간 내 경과 반영', () {
+    fakeAsync((async) {
+      final p = makeProvider(prepare: 5);
+      p.startTimer();
+      // 백그라운드에서 3초 흐른 것으로 간주 (틱 미발생 상태에서 보정)
+      p.reconcileAfterBackground(3);
+      expect(p.currentTime, 2);
+      expect(p.intervalType, IntervalType.prepare);
+    });
+  });
+
+  test('reconcileAfterBackground: 구간 경계를 넘어 전환', () {
+    fakeAsync((async) {
+      final p = makeProvider(work: 1, rest: 1, sets: 2, prepare: 1, cooldown: 1);
+      p.startTimer();
+      // 2초 경과 → prepare 소진 후 work(세트1) 진입 (정상 2틱과 동일)
+      p.reconcileAfterBackground(2);
+      expect(p.intervalType, IntervalType.work);
+      expect(p.currentSet, 1);
+      expect(p.currentTime, 1);
+    });
+  });
+
+  test('reconcileAfterBackground: running 아니면 무시', () {
+    final p = makeProvider(prepare: 5); // state=ready (start 안 함)
+    p.reconcileAfterBackground(10);
+    expect(p.currentTime, 5); // 변화 없음
+    expect(p.state, TimerState.ready);
+  });
 }
