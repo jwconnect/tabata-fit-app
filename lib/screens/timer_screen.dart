@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -10,6 +9,7 @@ import '../models/exercise.dart';
 import '../models/workout_session.dart';
 import '../utils/app_theme.dart';
 import '../widgets/ad_banner_widget.dart';
+import '../widgets/timer_ring_painter.dart';
 
 class TimerScreen extends StatefulWidget {
   const TimerScreen({super.key});
@@ -1198,7 +1198,7 @@ class _TimerScreenState extends State<TimerScreen>
                 // 배경 링
                 CustomPaint(
                   size: Size(ringSize, ringSize),
-                  painter: _TimerRingPainter(
+                  painter: TimerRingPainter(
                     progress: 1,
                     color: AppColors.surfaceDark,
                     strokeWidth: strokeWidth,
@@ -1208,7 +1208,7 @@ class _TimerScreenState extends State<TimerScreen>
                 // 진행 링
                 CustomPaint(
                   size: Size(ringSize, ringSize),
-                  painter: _TimerRingPainter(
+                  painter: TimerRingPainter(
                     progress: progress,
                     color: color,
                     strokeWidth: strokeWidth,
@@ -1601,58 +1601,3 @@ class _TimerScreenState extends State<TimerScreen>
 }
 
 /// 커스텀 타이머 링 페인터
-class _TimerRingPainter extends CustomPainter {
-  final double progress;
-  final Color color;
-  final double strokeWidth;
-  final bool hasShadow;
-
-  _TimerRingPainter({
-    required this.progress,
-    required this.color,
-    this.strokeWidth = 12,
-    this.hasShadow = false,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = (size.width - strokeWidth) / 2;
-
-    final paint = Paint()
-      ..color = color
-      ..strokeWidth = strokeWidth
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-
-    if (hasShadow) {
-      final shadowPaint = Paint()
-        ..color = color.withValues(alpha: 0.3)
-        ..strokeWidth = strokeWidth + 8
-        ..style = PaintingStyle.stroke
-        ..strokeCap = StrokeCap.round
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-
-      canvas.drawArc(
-        Rect.fromCircle(center: center, radius: radius),
-        -math.pi / 2,
-        2 * math.pi * progress,
-        false,
-        shadowPaint,
-      );
-    }
-
-    canvas.drawArc(
-      Rect.fromCircle(center: center, radius: radius),
-      -math.pi / 2,
-      2 * math.pi * progress,
-      false,
-      paint,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _TimerRingPainter oldDelegate) {
-    return oldDelegate.progress != progress || oldDelegate.color != color;
-  }
-}
