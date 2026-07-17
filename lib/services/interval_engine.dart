@@ -76,6 +76,25 @@ class IntervalEngine {
   int get totalDuration =>
       _segments.fold(0, (sum, s) => sum + s.duration);
 
+  /// 구간 순서(종류)만 노출 — 회귀 테스트에서 prepare→work→rest→cooldown 전환 검증용.
+  List<EngineInterval> get schedule =>
+      _segments.map((s) => s.type).toList(growable: false);
+
+  /// 주어진 경과 초 시점의 구간 종류(모든 구간 종료면 finished).
+  /// 벽시계에 의존하지 않는 순수 계산이라 결정적으로 검증 가능하다.
+  EngineInterval intervalAtSecond(int seconds) {
+    final i = _indexAtElapsed(seconds);
+    return i >= _segments.length
+        ? EngineInterval.finished
+        : _segments[i].type;
+  }
+
+  /// 주어진 경과 초 시점의 세트 번호(work/rest 아니면 0).
+  int setAtSecond(int seconds) {
+    final i = _indexAtElapsed(seconds);
+    return i >= _segments.length ? 0 : _segments[i].setIndex;
+  }
+
   bool get isFinished => _finished;
 
   /// 러닝 상태에서 시작시각 대비 실제 경과(초, 일시정지 제외)
@@ -193,12 +212,12 @@ class IntervalEngine {
 }
 
 /// 순수 스케줄 로직 자체 점검(assert 기반). 플랫폼 없이 호출 가능.
-/// work=1,rest=1,sets=2,prepare=1,cooldown=1 → 총 6초,
+/// work=1,rest=1,sets=2,prepare=1,cooldown=1 → 총 5초(세트 사이 rest는 sets-1=1회),
 /// 구간 순서 prepare/work(1)/rest/work(2)/cooldown 검증.
 void intervalEngineSelfCheck() {
   final e = IntervalEngine(
     workTime: 1, restTime: 1, sets: 2, prepareTime: 1, cooldownTime: 1);
-  assert(e.totalDuration == 6, 'total=${e.totalDuration}');
+  assert(e.totalDuration == 5, 'total=${e.totalDuration}');
   assert(e._segments.length == 5, 'segments=${e._segments.length}');
   // 경과 초별 구간 종류 기대값
   final expected = [
