@@ -279,12 +279,6 @@ class TimerProvider with ChangeNotifier {
       notifyListeners();
       _scheduleMessageClear();
     }
-    // 휴식 중간에 음성 안내 (휴식 시간의 절반 지점)
-    else if (_intervalType == IntervalType.rest &&
-        _currentTime == (_restTime ~/ 2) &&
-        _restTime >= 8) {
-      _soundService.playRestVoiceGuide(); // 음성만: "호흡을 가다듬으세요" 등
-    }
     // 정리운동 중 음성 + 화면 안내 (매 5초마다)
     else if (_intervalType == IntervalType.cooldown && _currentTime > 5) {
       // 시작 직후 또는 매 5초마다 화면 팁 표시

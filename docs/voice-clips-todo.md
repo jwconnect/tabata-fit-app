@@ -22,7 +22,7 @@
 | `count_5~1.wav` | 5초 / 4초 / 3초 / 2초 / 1초 | ⏸ 보관 (카운트다운은 TTS로 되돌림) |
 
 **우선순위 A (도움말 21개)는 2026-08-23 제작 완료되어 적용됨** — 아래 3장 참조.
-아직 TTS로 발화되는 것은 우선순위 B(격려 멘트 24개)뿐이다.
+아직 TTS로 발화되는 것은 우선순위 B(격려 멘트 20개)뿐이다.
 
 ### 제작 방법 (재현용)
 
@@ -110,7 +110,7 @@ POST /api/voices/clone
 
 ---
 
-## 4. 우선순위 B — 격려 멘트 (24개)
+## 4. 우선순위 B — 격려 멘트 (20개)
 
 화면 표시 없이 음성으로만 나가는 것들. 도움말과 함께 만들어도 되고 나중에 해도 된다.
 
@@ -142,16 +142,10 @@ POST /api/voices/clone
 | `cheer_final_03.wav` | 끝까지 힘내세요! |
 | `cheer_final_04.wav` | 조금만 버텨요! |
 
-### 4-3. 휴식 중 음성 — `cheer_rest_01` ~ `04`
-
-재생 시점: 휴식 구간 절반 지점 (휴식 8초 이상일 때).
-
-| 파일명 | 대사 |
-|---|---|
-| `cheer_rest_01.wav` | 잘했어요 |
-| `cheer_rest_02.wav` | 잠깐 쉬세요 |
-| `cheer_rest_03.wav` | 호흡을 가다듬으세요 |
-| `cheer_rest_04.wav` | 수분 섭취하세요 |
+> **휴식 중 음성 안내는 폐기했다.** `playRestVoiceGuide()` 는 `restTime ~/ 2` 시점에
+> 발화하도록 되어 있었는데, 기본 휴식이 10초라 그 시점이 `t = 5` 가 되어 카운트다운
+> 조건에 먼저 걸려 실행되지 않는 죽은 코드였다. 휴식 10초 안에 "휴식" + "다음 운동, X"
+> + 휴식 팁 + 카운트다운이 이미 들어가 자리도 없다. 메서드·대사·인덱스 모두 제거했다.
 
 ### 4-4. 정리운동 음성 — `cheer_cooldown_01` ~ `08`
 
@@ -222,7 +216,6 @@ POST /api/voices/clone
 | 3-3 | `cooldownDisplayMessages` | `showCooldownDisplayTip()` → `_speakTip()` |
 | 4-1 | `workVoiceMessages` | `playWorkVoiceEncouragement()` |
 | 4-2 | `finalPushMessages` | `playFinalPushEncouragement()` — 호출처 없음 |
-| 4-3 | `restVoiceMessages` | `playRestVoiceGuide()` |
 | 4-4 | `cooldownVoiceMessages` | `playCooldownVoiceGuide()` |
 
 연결 방식은 기존 `_playClip()` 재사용. 각 메서드가 이미 순환 인덱스

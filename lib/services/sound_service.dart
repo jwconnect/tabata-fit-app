@@ -103,22 +103,6 @@ class TTSStrings {
     ],
   };
 
-  // 휴식 중 음성 안내
-  static const Map<AppLanguage, List<String>> restVoiceMessages = {
-    AppLanguage.ko: [
-      '잘했어요',
-      '잠깐 쉬세요',
-      '호흡을 가다듬으세요',
-      '수분 섭취하세요',
-    ],
-    AppLanguage.en: [
-      'Well done',
-      'Take a break',
-      'Catch your breath',
-      'Stay hydrated',
-    ],
-  };
-
   // 휴식 중 화면 팁
   static const Map<AppLanguage, List<String>> restDisplayMessages = {
     AppLanguage.ko: [
@@ -279,7 +263,6 @@ class SoundService {
   // 메시지 인덱스들
   int _workVoiceIndex = 0;
   int _workDisplayIndex = 0;
-  int _restVoiceIndex = 0;
   int _restDisplayIndex = 0;
   int _finalPushIndex = 0;
   int _cooldownDisplayIndex = 0;
@@ -692,29 +675,6 @@ class SoundService {
     }
     await _tts.setSpeechRate(0.5);
     await _tts.setPitch(1.0);
-  }
-
-  /// 휴식 중 음성 안내 (normal 우선순위) - 음성만
-  Future<void> playRestVoiceGuide() async {
-    if (!_canSpeak(TTSPriority.normal)) return;
-    await _stopIfNeeded(TTSPriority.normal);
-
-    _isSpeaking = true;
-    _currentPriority = TTSPriority.normal;
-    _scheduleDefensiveReset(TTSPriority.normal);
-
-    final messages = TTSStrings.restVoiceMessages[_language]!;
-    final message = messages[_restVoiceIndex];
-    _restVoiceIndex = (_restVoiceIndex + 1) % messages.length;
-
-    // 음성만 - 화면 표시 안함
-    await _tts.setVolume(0.85);
-    await _tts.setSpeechRate(0.45);
-    await _tts.setPitch(0.95);
-    await _tts.speak(message);
-    await _tts.setSpeechRate(0.5);
-    await _tts.setPitch(1.0);
-    await _tts.setVolume(1.0);
   }
 
   /// 휴식 중 화면 안내 표시 + 음성 안내
