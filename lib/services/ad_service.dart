@@ -8,7 +8,7 @@ class AdService {
   factory AdService() => _instance;
   AdService._internal();
 
-  bool _isInitialized = false;
+  Future<void>? _initFuture;
 
   // 실제 광고 ID
   static String get bannerAdUnitId {
@@ -30,11 +30,13 @@ class AdService {
     throw UnsupportedError('Unsupported platform');
   }
 
-  Future<void> init() async {
-    if (_isInitialized) return;
+  /// 여러 위젯이 동시에 불러도 실제 초기화는 한 번만 하고,
+  /// 호출자는 모두 같은 Future 를 기다린다. 초기화가 끝나기 전에
+  /// BannerAd.load() 를 부르면 "Ad for adId already exists" 로 실패한다.
+  Future<void> init() => _initFuture ??= _initOnce();
 
+  Future<void> _initOnce() async {
     await MobileAds.instance.initialize();
-    _isInitialized = true;
     debugPrint('AdMob 초기화 완료');
   }
 

@@ -21,7 +21,11 @@ class _SmallBannerAdWidgetState extends State<SmallBannerAdWidget> {
     _loadAd();
   }
 
-  void _loadAd() {
+  Future<void> _loadAd() async {
+    // 초기화가 끝나기 전에 load() 하면 플랫폼 쪽에서 등록이 충돌한다
+    await AdService().init();
+    if (!mounted) return;
+
     _bannerAd = AdService().createSmallBanner(
       onAdLoaded: (ad) {
         if (mounted) {
@@ -83,7 +87,11 @@ class _LargeBannerAdWidgetState extends State<LargeBannerAdWidget> {
     _loadAd();
   }
 
-  void _loadAd() {
+  Future<void> _loadAd() async {
+    // 초기화가 끝나기 전에 load() 하면 플랫폼 쪽에서 등록이 충돌한다
+    await AdService().init();
+    if (!mounted) return;
+
     _bannerAd = AdService().createLargeBanner(
       onAdLoaded: (ad) {
         if (mounted) {
@@ -189,15 +197,23 @@ class _AdaptiveBannerAdWidgetState extends State<AdaptiveBannerAdWidget> {
   BannerAd? _bannerAd;
   bool _isLoaded = false;
 
+  bool _isLoading = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_bannerAd == null) {
+    // _loadAd 는 비동기라 완료 전에 didChangeDependencies 가 다시 오면
+    // _bannerAd 가 아직 null 이다. 플래그 없이는 배너가 중복 생성된다.
+    if (_bannerAd == null && !_isLoading) {
       _loadAd();
     }
   }
 
   Future<void> _loadAd() async {
+    _isLoading = true;
+    await AdService().init();
+    if (!mounted) return;
+
     final width = MediaQuery.of(context).size.width;
     _bannerAd = await AdService().createAdaptiveBanner(
       width: width,
@@ -211,6 +227,11 @@ class _AdaptiveBannerAdWidgetState extends State<AdaptiveBannerAdWidget> {
         ad.dispose();
       },
     );
+    if (!mounted) {
+      _bannerAd?.dispose();
+      _bannerAd = null;
+      return;
+    }
     _bannerAd!.load();
   }
 

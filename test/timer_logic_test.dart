@@ -5,16 +5,25 @@ import 'package:tabata_fit/providers/timer_provider.dart';
 
 // 인터벌 타이머 상태 머신(TimerProvider) 기준선 테스트.
 // 실시간 Timer.periodic(1s)은 fakeAsync 가상시간으로 진행시키고, 사운드/진동은
-// setMuted+setVibrationEnabled(false)로 끈 뒤 flutter_tts 채널만 mock 처리해
+// setMuted+setVibrationEnabled(false)로 끈 뒤 오디오 채널만 mock 처리해
 // 플랫폼 채널 호출 없이 결정적으로 검증한다.
 void main() {
   setUpAll(() {
     TestWidgetsFlutterBinding.ensureInitialized();
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-      const MethodChannel('flutter_tts'),
-      (call) async => null,
-    );
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // 음소거 상태라도 stop()/setMuted() 경로에서 플레이어를 건드리므로
+    // audioplayers 채널도 함께 막아둔다.
+    for (final name in const [
+      'flutter_tts',
+      'xyz.luan/audioplayers',
+      'xyz.luan/audioplayers.global',
+    ]) {
+      messenger.setMockMethodCallHandler(
+        MethodChannel(name),
+        (call) async => null,
+      );
+    }
   });
 
   TimerProvider makeProvider({
@@ -84,6 +93,41 @@ void main() {
       expect(p.state, TimerState.running);
       async.elapse(const Duration(seconds: 2));
       expect(p.currentTime, 1);
+    });
+  });
+
+  // 전환 1초 전 운동 시작 안내(_playTickSound 의 currentTime==1 조기 반환)가
+  // 상태 머신을 건드리지 않는지 확인. 기존 테스트들은 prepare/rest 가 1초라
+  // currentTime==1 틱 자체가 발생하지 않아 이 경로를 타지 않는다.
+  test('1초 전 운동 시작 안내가 구간 전환을 깨지 않는다', () {
+    fakeAsync((async) {
+      final p = makeProvider(prepare: 3, work: 3, rest: 3, sets: 2, cooldown: 2);
+      p.startTimer();
+
+      // prepare 3 -> 2 -> 1(선안내 발생) -> 0 -> work 전환
+      async.elapse(const Duration(seconds: 2));
+      expect(p.currentTime, 1, reason: '선안내가 일어나는 틱');
+      expect(p.intervalType, IntervalType.prepare);
+
+      async.elapse(const Duration(seconds: 2));
+      expect(p.intervalType, IntervalType.work, reason: '선안내 후에도 정상 전환');
+      expect(p.currentSet, 1);
+      expect(p.currentTime, 3);
+
+      // work -> rest (여긴 다음이 운동이 아니므로 선안내 없음)
+      async.elapse(const Duration(seconds: 4));
+      expect(p.intervalType, IntervalType.rest);
+
+      // rest 의 1초 전 선안내를 거쳐 두 번째 세트로
+      async.elapse(const Duration(seconds: 4));
+      expect(p.intervalType, IntervalType.work);
+      expect(p.currentSet, 2);
+
+      // 마지막 세트 종료 -> 정리운동 -> 완료
+      async.elapse(const Duration(seconds: 4));
+      expect(p.intervalType, IntervalType.cooldown);
+      async.elapse(const Duration(seconds: 3));
+      expect(p.state, TimerState.finished);
     });
   });
 

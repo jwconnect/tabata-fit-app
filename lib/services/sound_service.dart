@@ -1,4 +1,7 @@
 import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:vibration/vibration.dart';
@@ -32,6 +35,7 @@ class TTSStrings {
       'cooldownStart': '정리운동. 천천히 마무리하세요',
       'finish': '운동 완료! 정말 수고하셨습니다',
       'nextExercise': '다음 운동, {exercise}',
+      'firstExercise': '첫 운동은 {exercise}입니다',
       'setAnnounce': '{set} 세트',
     },
     AppLanguage.en: {
@@ -46,6 +50,7 @@ class TTSStrings {
       'cooldownStart': 'Cool down. Finish slowly',
       'finish': 'Workout complete! Great job!',
       'nextExercise': 'Next, {exercise}',
+      'firstExercise': 'First exercise is {exercise}',
       'setAnnounce': 'Set {set}',
     },
   };
@@ -226,6 +231,7 @@ class SoundService {
   SoundService._internal();
 
   final FlutterTts _tts = FlutterTts();
+  final AudioPlayer _player = AudioPlayer();
 
   bool _isInitialized = false;
   bool _isMuted = false;
@@ -288,6 +294,26 @@ class SoundService {
     await _tts.setVolume(1.0);
     await _tts.setPitch(1.0);
 
+    // 네이티브 플레이어를 살려둬야 카운트다운 클립 재생 지연이 없다
+    await _player.setReleaseMode(ReleaseMode.stop);
+
+    // 오디오 포커스를 잡지 않도록 한다. 기본값(Android: AudioFocus.gain,
+    // iOS: mixWithOthers 없음)은 "내가 유일한 오디오"를 선언하는 설정이라
+    // 클립이 재생되는 순간 운동 영상이 정지된다.
+    await _player.setAudioContext(
+      AudioContext(
+        android: const AudioContextAndroid(
+          contentType: AndroidContentType.speech,
+          usageType: AndroidUsageType.assistanceSonification,
+          audioFocus: AndroidAudioFocus.none,
+        ),
+        iOS: AudioContextIOS(
+          category: AVAudioSessionCategory.playback,
+          options: const {AVAudioSessionOptions.mixWithOthers},
+        ),
+      ),
+    );
+
     // 음성 완료 콜백
     _tts.setCompletionHandler(() {
       _resetSpeakingState();
@@ -326,6 +352,7 @@ class SoundService {
     _isMuted = muted;
     if (muted) {
       _tts.stop();
+      _stopClip();
       _isSpeaking = false;
       _currentPriority = TTSPriority.low;
     }
@@ -344,33 +371,48 @@ class SoundService {
   Future<void> _stopIfNeeded(TTSPriority newPriority) async {
     if (_isSpeaking && newPriority.index > _currentPriority.index) {
       await _tts.stop();
+      _stopClip();
       _isSpeaking = false;
     }
   }
 
-  /// 일반 숫자 카운트 음성 (19, 18, 17... - 가장 낮은 우선순위)
-  /// 중요 멘트 재생 중이면 생략
-  Future<void> playTick(int seconds) async {
-    if (!_canSpeak(TTSPriority.low)) return;
+  // ── 사전 녹음 클립 (한국어 전용) ─────────────────────────────
+  // 고정 멘트는 wav로, 운동명 같은 가변 텍스트만 TTS로 남긴다.
+  // 영어는 대응 파일이 없으므로 기존 TTS 경로를 그대로 탄다.
 
-    // 중요 멘트 재생 중이면 틱 소리 생략
-    if (_isSpeaking && _currentPriority.index >= TTSPriority.normal.index) {
-      // 햅틱만 재생
-      await _vibrateSelectionClick();
-      return;
+  bool get _useClips => _language == AppLanguage.ko;
+
+  /// 재생 세대. 클립이 교체/중단되면 증가하고, 뒤늦게 깨어난 이전
+  /// _playClip 호출은 이 값이 어긋난 것을 보고 스스로 물러난다.
+  int _clipGeneration = 0;
+
+  void _stopClip() {
+    _clipGeneration++;
+    _player.stop();
+  }
+
+  /// 클립을 끝까지 재생한다. 재생 도중 다른 클립에 선점됐으면 false —
+  /// 호출자는 뒷처리(상태 리셋, 이어지는 TTS)를 건너뛰어야 한다.
+  Future<bool> _playClip(String name, {double volume = 1.0}) async {
+    final gen = ++_clipGeneration;
+    try {
+      // play() 이후에 구독하면 짧은 클립의 완료 이벤트를 놓칠 수 있어 먼저 잡아둔다.
+      // then<void> 로 감싸는 이유: onPlayerComplete 는 Future<AudioEvent> 라
+      // 아래 timeout 의 onTimeout 콜백 반환 타입과 맞지 않아 런타임에 터진다.
+      final done = _player.onPlayerComplete.first.then<void>((_) {});
+      await _player.setVolume(volume);
+      await _player.play(AssetSource('sounds/$name.wav'));
+      // ponytail: 완료 이벤트 유실 대비 타임아웃. 최장 클립이 3.6초라 5초면 충분
+      await done.timeout(const Duration(seconds: 5), onTimeout: () {});
+      return gen == _clipGeneration;
+    } catch (e) {
+      // 에셋이 번들에 없거나 플랫폼 재생이 실패한 경우. 조용히 삼키면
+      // _isSpeaking 이 물린 채 남아 이후 음성이 통째로 막히므로 상태를 풀고
+      // 로그를 남긴다. (에셋 추가 후 hot reload 만 하면 여기로 온다)
+      debugPrint('SoundService: 클립 "$name" 재생 실패 → $e');
+      _resetSpeakingState();
+      return false;
     }
-
-    _isSpeaking = true;
-    _currentPriority = TTSPriority.low;
-
-    await _tts.setVolume(0.6); // 낮은 볼륨
-    await _tts.setSpeechRate(0.6); // 빠르게
-    await _tts.setPitch(0.95);
-    await _tts.speak('$seconds');
-    await _tts.setVolume(1.0);
-    await _tts.setSpeechRate(0.5);
-    await _tts.setPitch(1.0);
-    await _vibrateSelectionClick();
   }
 
   /// 마지막 5초 카운트다운 (critical 우선순위 - 절대 끊기지 않음)
@@ -380,11 +422,15 @@ class SoundService {
 
     if (_isMuted) return;
 
-    await _stopIfNeeded(TTSPriority.critical);
-
-    _isSpeaking = true;
-    _currentPriority = TTSPriority.critical;
-
+    // 카운트다운은 팁/격려와 독립적으로 나간다. TTS 엔진은 클립 재생
+    // (audioplayers)과 별개 채널이라 서로 자르지 않고 겹쳐 들린다.
+    // 상태 머신(_isSpeaking/_currentPriority)도 건드리지 않으므로
+    // 재생 중인 팁 클립을 중단시키지 않는다.
+    //
+    // ponytail: _tts 의 완료 핸들러는 전역이라, 클립이 재생되는 동안
+    // 카운트다운 TTS 가 끝나면 _isSpeaking 을 앞당겨 풀 수 있다. 그래도
+    // 클립 재생 자체는 멈추지 않고 팁 발생 빈도도 낮아 그대로 둔다.
+    // 문제가 되면 카운트다운 전용 AudioPlayer 를 하나 더 두면 된다.
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.45);
     await _tts.setPitch(1.1);
@@ -400,12 +446,34 @@ class SoundService {
 
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
+    _scheduleDefensiveReset(TTSPriority.high);
+
+    if (_useClips) {
+      if (await _playClip('ten_seconds')) _resetSpeakingState();
+      await _vibrateMediumImpact();
+      return;
+    }
 
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.55);
     await _tts.speak(TTSStrings.getString(_language, 'tenSecondsWarning'));
     await _tts.setSpeechRate(0.5);
     await _vibrateMediumImpact();
+  }
+
+  /// 남은 12초 시점 안내: "10초 남았습니다" 를 먼저 말하고, 끝나면 자세 팁.
+  /// 12초에 시작하면 안내(1.4초) + 팁(최장 3.6초)이 끝나도 5초 카운트다운까지
+  /// 여유가 있어 서로 잘리지 않는다.
+  Future<void> playTenSecondsThenWorkTip() async {
+    try {
+      await playTenSecondsWarning();
+    } catch (e) {
+      debugPrint('SoundService: 10초 안내 실패 → $e');
+    }
+    // 안내가 실패했거나 선점됐더라도 팁은 나가야 한다. 리셋하지 않으면
+    // _speakTip 이 _canSpeak(normal) 가드에 막혀 조용히 사라진다.
+    _resetSpeakingState();
+    showWorkDisplayTip();
   }
 
   /// 운동 중 음성 격려 (normal 우선순위) - 음성만
@@ -431,12 +499,52 @@ class SoundService {
     await _tts.setVolume(1.0);
   }
 
-  /// 운동 중 화면 팁 표시 (화면만 - 음성 없음)
+  /// 사전 녹음된 팁 클립 개수 (tip_work_01..08 형태).
+  /// TTSStrings 의 한국어 리스트에 항목을 추가하면서 클립을 만들지 않으면,
+  /// 초과하는 인덱스는 자동으로 TTS 로 넘어간다.
+  static const Map<String, int> _tipClipCounts = {
+    'tip_work': 8,
+    'tip_rest': 6,
+    'tip_cooldown': 7,
+  };
+
+  /// 화면 팁을 음성으로도 안내 (normal 우선순위).
+  /// 더 중요한 멘트가 재생 중이면 _canSpeak 가드에 걸려 조용히 생략된다 —
+  /// 예: 마지막 10초 격려와 자세 팁이 같은 틱에 겹치는 경우.
+  ///
+  /// [index] 는 재생할 메시지의 인덱스(증가 전)이며 클립 번호와 1:1 대응한다.
+  Future<void> _speakTip(String message, String clipPrefix, int index) async {
+    if (!_canSpeak(TTSPriority.normal)) return;
+    await _stopIfNeeded(TTSPriority.normal);
+
+    _isSpeaking = true;
+    _currentPriority = TTSPriority.normal;
+    _scheduleDefensiveReset(TTSPriority.normal);
+
+    if (_useClips && index < (_tipClipCounts[clipPrefix] ?? 0)) {
+      final n = (index + 1).toString().padLeft(2, '0');
+      if (await _playClip('${clipPrefix}_$n', volume: 0.85)) {
+        _resetSpeakingState();
+      }
+      return;
+    }
+
+    await _tts.setVolume(0.85);
+    await _tts.setSpeechRate(0.45);
+    await _tts.setPitch(1.0);
+    await _tts.speak(message);
+    await _tts.setSpeechRate(0.5);
+    await _tts.setVolume(1.0);
+  }
+
+  /// 운동 중 화면 팁 표시 + 음성 안내
   void showWorkDisplayTip() {
     final messages = TTSStrings.workDisplayMessages[_language]!;
-    final message = messages[_workDisplayIndex];
-    _workDisplayIndex = (_workDisplayIndex + 1) % messages.length;
+    final index = _workDisplayIndex;
+    final message = messages[index];
+    _workDisplayIndex = (index + 1) % messages.length;
     _currentDisplayMessage = message;
+    _speakTip(message, 'tip_work', index);
   }
 
   /// 마지막 10초 격려 (음성만)
@@ -472,6 +580,11 @@ class SoundService {
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
 
+    if (_useClips) {
+      if (await _playClip('work_start')) _resetSpeakingState();
+      return;
+    }
+
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.55);
     await _tts.setPitch(1.1);
@@ -494,6 +607,19 @@ class SoundService {
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
 
+    if (_useClips) {
+      // 클립이 "운동 시작!"까지 말하므로 TTS는 운동명만 이어 붙인다
+      if (await _playClip('work_start')) {
+        await _tts.setVolume(1.0);
+        await _tts.setSpeechRate(0.52);
+        await _tts.setPitch(1.1);
+        await _tts.speak(exerciseName);
+        await _tts.setSpeechRate(0.5);
+        await _tts.setPitch(1.0);
+      }
+      return;
+    }
+
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.52);
     await _tts.setPitch(1.1);
@@ -514,6 +640,11 @@ class SoundService {
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
 
+    if (_useClips) {
+      if (await _playClip('rest')) _resetSpeakingState();
+      return;
+    }
+
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.48);
     await _tts.setPitch(0.95);
@@ -533,6 +664,23 @@ class SoundService {
 
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
+
+    if (_useClips) {
+      // 클립이 "휴식"을 말하고, 다음 운동만 TTS로 이어 붙인다
+      if (await _playClip('rest')) {
+        if (nextExerciseName != null) {
+          await _tts.setVolume(1.0);
+          await _tts.setSpeechRate(0.48);
+          await _tts.setPitch(0.95);
+          await _tts.speak(TTSStrings.getString(_language, 'nextExercise', params: {'exercise': nextExerciseName}));
+          await _tts.setSpeechRate(0.5);
+          await _tts.setPitch(1.0);
+        } else {
+          _resetSpeakingState();
+        }
+      }
+      return;
+    }
 
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.48);
@@ -569,20 +717,24 @@ class SoundService {
     await _tts.setVolume(1.0);
   }
 
-  /// 휴식 중 화면 안내 표시 (화면만 - 음성 없음)
+  /// 휴식 중 화면 안내 표시 + 음성 안내
   void showRestDisplayTip() {
     final messages = TTSStrings.restDisplayMessages[_language]!;
-    final message = messages[_restDisplayIndex];
-    _restDisplayIndex = (_restDisplayIndex + 1) % messages.length;
+    final index = _restDisplayIndex;
+    final message = messages[index];
+    _restDisplayIndex = (index + 1) % messages.length;
     _currentDisplayMessage = message;
+    _speakTip(message, 'tip_rest', index);
   }
 
-  /// 정리운동 중 화면 안내 표시 (화면만 - 음성 없음)
+  /// 정리운동 중 화면 안내 표시 + 음성 안내
   void showCooldownDisplayTip() {
     final messages = TTSStrings.cooldownDisplayMessages[_language]!;
-    final message = messages[_cooldownDisplayIndex];
-    _cooldownDisplayIndex = (_cooldownDisplayIndex + 1) % messages.length;
+    final index = _cooldownDisplayIndex;
+    final message = messages[index];
+    _cooldownDisplayIndex = (index + 1) % messages.length;
     _currentDisplayMessage = message;
+    _speakTip(message, 'tip_cooldown', index);
   }
 
   /// 정리운동 중 음성 안내 (normal 우선순위) - 부드럽게
@@ -624,6 +776,11 @@ class SoundService {
     _isSpeaking = true;
     _currentPriority = TTSPriority.critical;
 
+    if (_useClips) {
+      if (await _playClip('finish')) _resetSpeakingState();
+      return;
+    }
+
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.45);
     await _tts.setPitch(1.1);
@@ -643,6 +800,11 @@ class SoundService {
 
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
+
+    if (_useClips) {
+      if (await _playClip('cooldown_start')) _resetSpeakingState();
+      return;
+    }
 
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.48);
@@ -664,6 +826,11 @@ class SoundService {
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
 
+    if (_useClips) {
+      if (await _playClip('prepare')) _resetSpeakingState();
+      return;
+    }
+
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.5);
     await _tts.speak(TTSStrings.getString(_language, 'prepare'));
@@ -680,6 +847,16 @@ class SoundService {
 
     _isSpeaking = true;
     _currentPriority = TTSPriority.high;
+
+    if (_useClips) {
+      // 클립이 "준비하세요"를 말하므로 TTS는 첫 운동 안내만 이어 붙인다
+      if (await _playClip('prepare')) {
+        await _tts.setVolume(1.0);
+        await _tts.setSpeechRate(0.48);
+        await _tts.speak(TTSStrings.getString(_language, 'firstExercise', params: {'exercise': exerciseName}));
+      }
+      return;
+    }
 
     await _tts.setVolume(1.0);
     await _tts.setSpeechRate(0.48);
@@ -768,6 +945,7 @@ class SoundService {
   /// TTS 즉시 중지 (타이머 중단/리셋 시 호출)
   Future<void> stop() async {
     await _tts.stop();
+    _stopClip();
     _isSpeaking = false;
     _currentPriority = TTSPriority.low;
     _currentDisplayMessage = null;
@@ -775,6 +953,7 @@ class SoundService {
 
   void dispose() {
     _tts.stop();
+    _player.dispose();
     _isSpeaking = false;
     _currentPriority = TTSPriority.low;
   }

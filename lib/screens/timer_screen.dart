@@ -80,8 +80,10 @@ class _TimerScreenState extends State<TimerScreen>
       return;
     }
 
-    // 같은 비디오면 재초기화하지 않음
-    if (videoPath == _currentVideoPath && _isVideoInitialized) {
+    // 같은 비디오면 재초기화하지 않음. 초기화가 아직 진행 중인 경우도 포함 —
+    // build 는 매초 호출되므로 여기서 걸러내지 않으면 컨트롤러를 계속 새로
+    // 만들어 영상이 첫 프레임에서 반복 리셋된다.
+    if (videoPath == _currentVideoPath) {
       return;
     }
 
@@ -90,29 +92,25 @@ class _TimerScreenState extends State<TimerScreen>
     _videoController?.dispose();
     _isVideoInitialized = false;
 
-    // 플랭크 계열 운동은 한 번만 재생 (자세 유지 운동)
-    final isStaticExercise = _isStaticHoldExercise(exerciseName);
-
     // 단일 비디오 컨트롤러 사용 (블러 배경과 메인 비디오 공유)
-    _videoController = VideoPlayerController.asset(videoPath);
-    _videoController!.addListener(_onVideoUpdate);
-    _videoController!.initialize().then((_) {
-      if (mounted && _videoController != null) {
-        _videoController!.setLooping(!isStaticExercise); // 정적 운동은 루프 안함
-        _videoController!.setVolume(0);
-        _videoController!.play();
-        setState(() {
-          _isVideoInitialized = true;
-        });
-      }
+    // mixWithOthers: 영상은 어차피 무음인데, 이 옵션이 없으면 TTS/안내 음성이
+    // 나올 때 오디오 포커스를 빼앗겨 재생이 멈춘다.
+    final controller = VideoPlayerController.asset(
+      videoPath,
+      videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+    );
+    _videoController = controller;
+    controller.addListener(_onVideoUpdate);
+    controller.initialize().then((_) {
+      // 초기화 도중 다른 운동으로 넘어갔으면 이 결과는 버린다
+      if (!mounted || _videoController != controller) return;
+      controller.setLooping(true);
+      controller.setVolume(0);
+      controller.play();
+      setState(() {
+        _isVideoInitialized = true;
+      });
     });
-  }
-
-  /// 정적 자세 유지 운동인지 확인 (플랭크 등)
-  bool _isStaticHoldExercise(String exerciseName) {
-    final staticExercises = ['플랭크', 'plank', '글루트 브릿지', 'glute bridge'];
-    final lowerName = exerciseName.toLowerCase();
-    return staticExercises.any((e) => lowerName.contains(e.toLowerCase()));
   }
 
   void _onVideoUpdate() {
@@ -162,6 +160,13 @@ class _TimerScreenState extends State<TimerScreen>
         if (elapsed > 0) {
           context.read<TimerProvider>().reconcileAfterBackground(elapsed);
         }
+      }
+      // 백그라운드에서 정지된 영상은 스스로 재개되지 않는다
+      final controller = _videoController;
+      if (controller != null &&
+          controller.value.isInitialized &&
+          !controller.value.isPlaying) {
+        controller.play();
       }
     }
   }

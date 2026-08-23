@@ -166,32 +166,38 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(10),
-                        decoration: BoxDecoration(
-                          gradient: AppGradients.primaryGradient,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: AppShadows.glow,
+                  Flexible(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            gradient: AppGradients.primaryGradient,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: AppShadows.glow,
+                          ),
+                          child: const Icon(
+                            Icons.bolt,
+                            color: Colors.white,
+                            size: 24,
+                          ),
                         ),
-                        child: const Icon(
-                          Icons.bolt,
-                          color: Colors.white,
-                          size: 24,
+                        const SizedBox(width: 12),
+                        const Flexible(
+                          child: Text(
+                            'TABATA FIT',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w800,
+                              color: AppColors.textPrimary,
+                              letterSpacing: 2,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      const Text(
-                        'TABATA FIT',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: AppColors.textPrimary,
-                          letterSpacing: 2,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   Container(
                     padding: const EdgeInsets.all(10),
@@ -401,11 +407,18 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       const SizedBox(height: 10),
                       Row(
                         children: [
-                          _buildQuickStartInfo(Icons.timer_outlined, '4분'),
+                          Flexible(
+                            child: _buildQuickStartInfo(
+                              Icons.timer_outlined,
+                              '4분',
+                            ),
+                          ),
                           const SizedBox(width: 16),
-                          _buildQuickStartInfo(
-                            Icons.local_fire_department,
-                            '~60kcal',
+                          Flexible(
+                            child: _buildQuickStartInfo(
+                              Icons.local_fire_department,
+                              '~60kcal',
+                            ),
                           ),
                         ],
                       ),
@@ -431,15 +444,19 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Widget _buildQuickStartInfo(IconData icon, String text) {
     return Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
         Icon(icon, color: Colors.white70, size: 18),
         const SizedBox(width: 4),
-        Text(
-          text,
-          style: const TextStyle(
-            fontSize: 14,
-            color: Colors.white70,
-            fontWeight: FontWeight.w500,
+        Flexible(
+          child: Text(
+            text,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              fontSize: 14,
+              color: Colors.white70,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
       ],

@@ -57,6 +57,10 @@ class TimerProvider with ChangeNotifier {
   String? _workoutName; // 운동 프로그램 이름
   List<String> _exercises = [];
   int _currentExerciseIndex = 0;
+
+  /// 운동 시작 안내를 전환 1초 전에 미리 재생했는지 여부.
+  /// 실제 전환 시점의 중복 재생을 막는다.
+  bool _workStartAnnounced = false;
   bool _hasRecordedSession = false; // 세션 기록 여부 추적
 
   TimerState get state => _state;
@@ -194,6 +198,7 @@ class TimerProvider with ChangeNotifier {
     _currentTime = _prepareTime;
     _totalTime = _prepareTime + (_workTime + _restTime) * _sets + _cooldownTime;
     _hasRecordedSession = false; // 새 세션 시작 시 리셋
+    _workStartAnnounced = false;
     notifyListeners();
   }
 
@@ -234,14 +239,21 @@ class TimerProvider with ChangeNotifier {
   }
 
   void _playTickSound() {
+    // 전환 1초 전에 운동 시작 안내를 미리 재생 — 실제 운동 시작 시점에
+    // 멘트가 이미 끝나 있도록. 이 틱의 카운트다운("1초")은 대신 생략한다.
+    if (_currentTime == 1 && _isNextIntervalWork) {
+      _announceWorkStartEarly();
+      return;
+    }
     // 마지막 5초는 강한 카운트다운 사운드 (5, 4, 3, 2, 1) - critical 우선순위
     if (_currentTime <= 5 && _currentTime > 0) {
       _soundService.playCountdown(_currentTime);
     }
-    // 10초 남았을 때 - 음성 격려 + 화면 팁 (운동 중만)
-    else if (_currentTime == 10 && _intervalType == IntervalType.work) {
-      _soundService.playFinalPushEncouragement(); // 음성: "마지막이에요!" 등
-      _soundService.showWorkDisplayTip(); // 화면: 자세 팁
+    // 12초 남았을 때 - "10초 남았습니다" 안내 후 이어서 자세 팁 (운동 중만).
+    // 10초가 아니라 12초에 시작하는 이유는 안내와 팁이 다 끝난 뒤에
+    // 5초 카운트다운이 들어오게 하기 위해서다.
+    else if (_currentTime == 12 && _intervalType == IntervalType.work) {
+      _soundService.playTenSecondsThenWorkTip();
       notifyListeners();
       _scheduleMessageClear();
     }
@@ -251,19 +263,19 @@ class TimerProvider with ChangeNotifier {
         _workTime >= 15) {
       _soundService.playWorkVoiceEncouragement(); // 음성만: "좋아요!" 등
     }
-    // 운동 시작 직후 화면에 팁 표시 (운동 시간 - 3초 지점)
+    // 운동 시작 직후 팁 안내 (운동 시간 - 3초 지점)
     else if (_intervalType == IntervalType.work &&
         _currentTime == (_workTime - 3) &&
         _workTime >= 10) {
-      _soundService.showWorkDisplayTip(); // 화면만: 자세 팁
+      _soundService.showWorkDisplayTip(); // 화면+음성: 자세 팁
       notifyListeners();
       _scheduleMessageClear();
     }
-    // 휴식 시작 직후 화면에 팁 표시 (휴식 시간 - 2초 지점)
+    // 휴식 시작 직후 팁 안내 (휴식 시간 - 2초 지점)
     else if (_intervalType == IntervalType.rest &&
         _currentTime == (_restTime - 2) &&
         _restTime >= 8) {
-      _soundService.showRestDisplayTip(); // 화면만: 호흡/준비 안내
+      _soundService.showRestDisplayTip(); // 화면+음성: 호흡/준비 안내
       notifyListeners();
       _scheduleMessageClear();
     }
@@ -277,7 +289,7 @@ class TimerProvider with ChangeNotifier {
     else if (_intervalType == IntervalType.cooldown && _currentTime > 5) {
       // 시작 직후 또는 매 5초마다 화면 팁 표시
       if (_currentTime == _cooldownTime - 2 || _currentTime % 5 == 0) {
-        _soundService.showCooldownDisplayTip(); // 화면: 스트레칭 안내
+        _soundService.showCooldownDisplayTip(); // 화면+음성: 스트레칭 안내
         notifyListeners();
         _scheduleMessageClear();
       }
@@ -286,16 +298,48 @@ class TimerProvider with ChangeNotifier {
         _soundService.playCooldownVoiceGuide(); // 음성: 부드러운 안내
       }
     }
-    // 준비/운동 중에는 틱 사운드 (6초 이상일 때만) - low 우선순위
+    // 준비/운동 중 6초 이상 남았을 때는 진동만.
+    // 예전에는 매초 숫자를 TTS 로 읽었는데(19, 18, 17...), 수다스러운 데다
+    // _isSpeaking 을 매초 점유해서 안내/팁 클립을 계속 끊어먹었다.
     else if (_currentTime > 5 &&
         (_intervalType == IntervalType.prepare ||
             _intervalType == IntervalType.work)) {
-      // 중요 멘트 재생 중이면 숫자 TTS 생략 (햅틱만)
-      if (_soundService.isSpeaking) {
-        _soundService.playTickHapticOnly();
-      } else {
-        _soundService.playTick(_currentTime);
-      }
+      _soundService.playTickHapticOnly();
+    }
+  }
+
+  /// 다음 구간이 운동 구간인지. prepare 다음은 항상 운동이고,
+  /// rest 다음은 남은 세트가 있을 때만 운동이다(없으면 정리운동).
+  bool get _isNextIntervalWork =>
+      _intervalType == IntervalType.prepare ||
+      (_intervalType == IntervalType.rest && _currentSet + 1 <= _sets);
+
+  /// 전환 1초 전 운동 시작 안내
+  void _announceWorkStartEarly() {
+    _workStartAnnounced = true;
+    // rest 구간에서는 _currentExerciseIndex가 아직 증가하기 전이라
+    // 다음 운동명을 봐야 한다.
+    final name = _intervalType == IntervalType.rest
+        ? nextExerciseName
+        : currentExerciseName;
+    if (name != null) {
+      _soundService.playWorkStartWithExercise(name);
+    } else {
+      _soundService.playWorkStart();
+    }
+  }
+
+  /// 운동 구간 진입 시 시작 안내. 1초 전에 이미 재생했으면 건너뛴다.
+  void _playWorkStartIfNeeded() {
+    if (_workStartAnnounced) {
+      _workStartAnnounced = false;
+      return;
+    }
+    final exerciseName = currentExerciseName;
+    if (exerciseName != null) {
+      _soundService.playWorkStartWithExercise(exerciseName);
+    } else {
+      _soundService.playWorkStart();
     }
   }
 
@@ -363,6 +407,7 @@ class TimerProvider with ChangeNotifier {
     _currentTime = _prepareTime;
     _totalTime = _prepareTime + (_workTime + _restTime) * _sets + _cooldownTime;
     _hasRecordedSession = false; // 리셋 시 플래그 초기화
+    _workStartAnnounced = false;
     notifyListeners();
   }
 
@@ -372,13 +417,7 @@ class TimerProvider with ChangeNotifier {
         _intervalType = IntervalType.work;
         _currentSet = 1;
         _currentTime = _workTime;
-        // 운동 시작 + 운동명 안내
-        final exerciseName = currentExerciseName;
-        if (exerciseName != null) {
-          _soundService.playWorkStartWithExercise(exerciseName);
-        } else {
-          _soundService.playWorkStart();
-        }
+        _playWorkStartIfNeeded();
         break;
       case IntervalType.work:
         if (_currentSet < _sets) {
@@ -405,13 +444,7 @@ class TimerProvider with ChangeNotifier {
         } else {
           _intervalType = IntervalType.work;
           _currentTime = _workTime;
-          // 운동 시작 + 운동명 안내
-          final nextExercise = currentExerciseName;
-          if (nextExercise != null) {
-            _soundService.playWorkStartWithExercise(nextExercise);
-          } else {
-            _soundService.playWorkStart();
-          }
+          _playWorkStartIfNeeded();
           // 세트 후반부에 음성 응원 추가
           if (_currentSet > _sets ~/ 2) {
             Future.delayed(const Duration(milliseconds: 1500), () {

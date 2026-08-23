@@ -276,16 +276,29 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                         right: 16,
                         child: Row(
                           children: [
-                            _buildInfoChip(
-                              Icons.timer_outlined,
-                              _getWorkoutDuration(workout.difficulty),
+                            // Expanded 로 칩 묶음이 남는 폭을 차지하게 두고,
+                            // 폭이 모자라면 칩 안에서 줄어들게 한다. Spacer 로는
+                            // 고정폭 합계가 넘칠 때 오버플로를 못 막는다.
+                            Expanded(
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Flexible(
+                                    child: _buildInfoChip(
+                                      Icons.timer_outlined,
+                                      _getWorkoutDuration(workout.difficulty),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Flexible(
+                                    child: _buildInfoChip(
+                                      Icons.repeat,
+                                      '${_getWorkoutSets(workout.difficulty)}세트',
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            const SizedBox(width: 10),
-                            _buildInfoChip(
-                              Icons.repeat,
-                              '${_getWorkoutSets(workout.difficulty)}세트',
-                            ),
-                            const Spacer(),
                             Container(
                               padding: const EdgeInsets.all(10),
                               decoration: BoxDecoration(
@@ -365,12 +378,15 @@ class _WorkoutScreenState extends State<WorkoutScreen>
         children: [
           Icon(icon, color: Colors.white, size: 16),
           const SizedBox(width: 6),
-          Text(
-            text,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
+          Flexible(
+            child: Text(
+              text,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
