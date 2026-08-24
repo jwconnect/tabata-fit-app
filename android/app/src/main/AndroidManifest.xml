@@ -2,6 +2,7 @@
     <!-- 운동 중 화면 꺼짐/백그라운드에서도 인터벌 타이머 알림을 유지하기 위한 포그라운드 서비스 권한 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
@@ -45,12 +46,17 @@
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="health" />
-        <!-- 네이티브 인터벌 타이머 포그라운드 서비스 (백그라운드/화면꺼짐에서도 지속) -->
+        <!-- 네이티브 인터벌 타이머 포그라운드 서비스 (백그라운드/화면꺼짐에서도 지속).
+             카운트다운 타이머는 건강 데이터가 아니라 specialUse 유형으로 선언한다. -->
         <service
             android:name=".TabataTimerService"
             android:exported="false"
             android:stopWithTask="false"
-            android:foregroundServiceType="health" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="interval_timer: HIIT/타바타 카운트다운을 화면꺼짐/백그라운드에서도 유지하고 구간 전환 알림을 발생시킴" />
+        </service>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and
