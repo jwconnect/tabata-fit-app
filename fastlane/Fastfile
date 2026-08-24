@@ -1,0 +1,372 @@
+# fastlane/Fastfile — Universal Flutter Template
+#
+# 이 Fastfile은 어떤 Flutter 프로젝트에도 그대로 복붙해서 사용할 수 있도록
+# 100% 환경변수 기반으로 작성되었습니다.
+#
+# 사용법:
+#   $ cp fastlane/.env.example fastlane/.env
+#   $ vim fastlane/.env           # 프로젝트별 값 입력
+#   $ bundle exec fastlane <platform> <lane>
+#
+# 사용 가능한 lane:
+#   fastlane env_status           — 환경변수 상태 진단
+#   fastlane ios beta             — TestFlight 배포
+#   fastlane ios release          — App Store Connect 업로드
+#   fastlane ios deliver_metadata — 메타데이터/스크린샷만 업로드 (deliver 직접 호출)
+#   fastlane ios sync_certs       — iOS 인증서/프로필 동기화
+#   fastlane android beta         — Google Play 내부 테스트
+#   fastlane android release      — Google Play 프로덕션
+#   fastlane build_runner         — 코드 생성
+#   fastlane bump_version         — 버전 증가 + 커밋 + 태그
+
+# .env 자동 로드 (.env.local이 우선)
+require 'dotenv'
+Dotenv.load(
+  File.join(__dir__, '.env.local'),
+  File.join(__dir__, '.env')
+)
+
+default_platform(:ios)
+
+# ── 환경변수 헬퍼 ──
+def env_required(name, fallback = nil)
+  value = ENV[name] || fallback
+  if value.nil? || value.empty?
+    UI.user_error!(
+      "❌ 필수 환경변수 #{name}가 설정되지 않았습니다.\n" \
+      "   fastlane/.env 파일을 만들거나 셸에서 export 하세요.\n" \
+      "   예: cp fastlane/.env.example fastlane/.env"
+    )
+  end
+  value
+end
+
+def env_optional(name, fallback = nil)
+  value = ENV[name]
+  (value.nil? || value.empty?) ? fallback : value
+end
+
+def bool_env(name, default = false)
+  env_optional(name, default.to_s) == 'true'
+end
+
+# App Store Connect API Key 해시 + ENV 동기화
+def app_store_api_key
+  key_id = env_required('APP_STORE_KEY_ID')
+  issuer_id = env_required('APP_STORE_ISSUER_ID')
+  key_path = env_optional('APP_STORE_KEY_PATH') ||
+             File.expand_path("~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8")
+
+  unless File.exist?(key_path)
+    UI.user_error!(
+      "❌ API 키 파일이 없습니다: #{key_path}\n" \
+      "   다음 위치 중 하나에 두세요:\n" \
+      "   1) APP_STORE_KEY_PATH 환경변수로 명시\n" \
+      "   2) ~/.appstoreconnect/private_keys/AuthKey_#{key_id}.p8 (Apple standard 위치)\n" \
+      "   altool이 이 위치를 신뢰하므로 키를 옮기는 것을 권장합니다."
+    )
+  end
+
+  # spaceship fallback
+  ENV['SPACESHIP_CONNECT_API_KEY_FILEPATH'] = key_path
+  ENV['SPACESHIP_CONNECT_API_KEY_ID'] = key_id
+  ENV['SPACESHIP_CONNECT_API_ISSUER_ID'] = issuer_id
+
+  {
+    key_id: key_id,
+    issuer_id: issuer_id,
+    key_filepath: key_path,
+    in_house: bool_env('APP_STORE_IN_HOUSE', false)
+  }
+end
+
+def ios_project
+  {
+    app_identifier: env_required('IOS_APP_ID'),
+    team_id: env_required('IOS_TEAM_ID'),
+    scheme: env_optional('IOS_SCHEME', 'Runner'),
+    workspace: env_optional('IOS_WORKSPACE', 'ios/Runner.xcworkspace'),
+    xcodeproj: env_optional('IOS_XCODEPROJ', 'ios/Runner.xcodeproj'),
+  }
+end
+
+def android_project
+  {
+    package_name: env_required('ANDROID_PACKAGE_NAME'),
+    json_key_file: env_required('ANDROID_JSON_KEY_FILE'),
+  }
+end
+
+# ── 환경 진단 ──
+desc "현재 환경변수 상태 진단 (어떤 값이 설정됐는지 확인)"
+lane :env_status do
+  rows = []
+  %w[
+    IOS_APP_ID IOS_TEAM_ID IOS_SCHEME IOS_WORKSPACE IOS_XCODEPROJ
+    ANDROID_PACKAGE_NAME ANDROID_JSON_KEY_FILE
+    APP_STORE_KEY_ID APP_STORE_ISSUER_ID APP_STORE_KEY_PATH
+    APP_STORE_IN_HOUSE IOS_SKIP_METADATA IOS_SKIP_SCREENSHOTS IOS_AUTO_SUBMIT
+  ].each do |k|
+    v = ENV[k]
+    status = (v.nil? || v.empty?) ? '❌ 미설정' : "✓ #{v.length > 40 ? v[0..37] + '...' : v}"
+    rows << [k, status]
+  end
+  puts "\n📋 fastlane 환경변수 상태:"
+  rows.each { |k, v| puts "  #{k.ljust(28)} #{v}" }
+  puts ""
+end
+
+# ── iOS 플랫폼 ──
+platform :ios do
+  before_all do
+    app_store_api_key  # ENV 동기화 + 키 파일 검증
+  end
+
+  desc "TestFlight 베타 배포"
+  lane :beta do
+    proj = ios_project
+    api_key = app_store_api_key
+    app_store_connect_api_key(api_key)
+    ensure_flutter_installed
+    flutter_build_ios(release: true)
+    increment_build_number(
+      build_number: latest_testflight_build_number + 1,
+      xcodeproj: proj[:xcodeproj]
+    )
+    get_certificates
+    get_provisioning_profile
+    build_app(
+      workspace: proj[:workspace],
+      scheme: proj[:scheme],
+      export_method: "app-store",
+      include_symbols: true,
+      output_directory: "build/ios",
+      export_options: {
+        provisioningProfiles: {
+          proj[:app_identifier] => lane_context[SharedValues::SIGH_NAME]
+        }
+      }
+    )
+    upload_to_testflight(
+      skip_waiting_for_build_processing: true,
+      notify_external_testers: false
+    )
+    commit_version_bump(
+      message: "Bump build to #{lane_context[SharedValues::BUILD_NUMBER]} [ci skip]",
+      xcodeproj: proj[:xcodeproj],
+      force: true
+    )
+    push_to_git_remote
+  end
+
+  desc "App Store Connect 업로드 (altool 우회 — Xcode 26 deliver 호환성 우회)"
+  lane :release do
+    proj = ios_project
+    api_key = app_store_api_key
+    ensure_flutter_installed
+    flutter_build_ios(release: true)
+    get_certificates(api_key: api_key)
+    get_provisioning_profile(api_key: api_key)
+    build_app(
+      workspace: proj[:workspace],
+      scheme: proj[:scheme],
+      export_method: "app-store",
+      include_symbols: true,
+      output_directory: "build/ios"
+    )
+    # deliver 액션 우회: 키 임시 디렉토리 복사 시 com.apple.provenance가
+    # 부여되어 Xcode 26의 altool이 거부하는 문제 회피.
+    altool_upload(
+      ipa_path: File.expand_path("../build/ios/Runner.ipa"),
+      api_key: api_key
+    )
+    if bool_env('IOS_AUTO_SUBMIT', false)
+      UI.message("🚀 심사 자동 제출: App Store Connect API 호출")
+      spaceship_submit_for_review(
+        api_key: api_key,
+        app_identifier: proj[:app_identifier]
+      )
+    else
+      UI.success("✅ IPA 업로드 완료. App Store Connect에서 수동 심사 제출: https://appstoreconnect.apple.com/apps")
+    end
+  end
+
+  desc "메타데이터/스크린샷만 업로드 (deliver 직접 — 빌드는 별도)"
+  lane :deliver_metadata do
+    api_key = app_store_api_key
+    deliver(
+      api_key: api_key,
+      force: true,
+      skip_metadata: bool_env('IOS_SKIP_METADATA', false),
+      skip_screenshots: bool_env('IOS_SKIP_SCREENSHOTS', false),
+      submit_for_review: bool_env('IOS_AUTO_SUBMIT', false)
+    )
+  end
+
+  desc "iOS 인증서/프로필 동기화"
+  lane :sync_certs do
+    api_key = app_store_api_key
+    get_certificates(api_key: api_key, development: true)
+    get_provisioning_profile(api_key: api_key, development: true)
+    get_certificates(api_key: api_key, development: false)
+    get_provisioning_profile(api_key: api_key, development: false)
+  end
+end
+
+# ── Android 플랫폼 ──
+platform :android do
+  before_all do
+    key = env_required('ANDROID_JSON_KEY_FILE')
+    expanded = File.expand_path(key)
+    UI.user_error!("❌ Google Play 서비스 계정 키 파일이 없습니다: #{expanded}") unless File.exist?(expanded)
+  end
+
+  desc "Google Play 내부 테스트 트랙 배포"
+  lane :beta do
+    proj = android_project
+    ensure_flutter_installed
+    flutter_build_android(release: true)
+    upload_to_play_store(
+      package_name: proj[:package_name],
+      json_key: proj[:json_key_file],
+      track: "internal",
+      release_status: "completed",
+      skip_upload_apk: true,
+      skip_upload_aab: false,
+      aab: "build/app/outputs/bundle/release/app-release.aab"
+    )
+  end
+
+  desc "Google Play 프로덕션 배포"
+  lane :release do
+    proj = android_project
+    ensure_flutter_installed
+    flutter_build_android(release: true)
+    upload_to_play_store(
+      package_name: proj[:package_name],
+      json_key: proj[:json_key_file],
+      track: "production",
+      release_status: "completed",
+      skip_upload_apk: true,
+      skip_upload_aab: false,
+      aab: "build/app/outputs/bundle/release/app-release.aab"
+    )
+  end
+end
+
+# ── 코드 생성 / 버전 관리 ──
+desc "코드 생성 실행 (build_runner)"
+lane :build_runner do
+  sh("cd .. && flutter pub run build_runner build --delete-conflicting-outputs")
+end
+
+desc "버전 증가 + 커밋 + 태그 (type=patch|minor|major)"
+lane :bump_version do |options|
+  type = options[:type] || "patch"
+  current = sh("cd .. && grep '^version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d+ -f1").strip
+  parts = current.split(".").map(&:to_i)
+
+  case type
+  when "major"
+    parts[0] += 1; parts[1] = 0; parts[2] = 0
+  when "minor"
+    parts[1] += 1; parts[2] = 0
+  when "patch"
+    parts[2] += 1
+  end
+
+  new_version = parts.join(".")
+  build_number = (sh("cd .. && grep '^version:' pubspec.yaml | head -1 | awk '{print $2}' | cut -d+ -f2").strip.to_i) + 1
+  new_full = "#{new_version}+#{build_number}"
+
+  sh("cd .. && sed -i '' 's/^version: .*/version: #{new_full}/' pubspec.yaml")
+  sh("cd .. && git add pubspec.yaml")
+  sh("cd .. && git commit -m 'Bump version to #{new_full} [ci skip]'")
+  sh("cd .. && git tag v#{new_version}")
+  push_to_git_remote
+  UI.success("Version bumped: #{current} → #{new_full}")
+end
+
+# ── private 헬퍼 ──
+private_lane :ensure_flutter_installed do
+  ENV["PATH"] = "/opt/homebrew/bin:#{ENV["PATH"]}"
+  flutter_path = sh("which flutter", log: false).strip rescue ""
+  if flutter_path.empty?
+    UI.user_error!("Flutter SDK가 설치되어 있지 않습니다. https://flutter.dev/docs/get-started/install")
+  end
+  UI.message("Flutter: #{flutter_path}")
+end
+
+private_lane :flutter_build_ios do |options|
+  release = options[:release] || false
+  ENV["PATH"] = "/opt/homebrew/bin:#{ENV["PATH"]}"
+  cmd = "cd .. && flutter build ios"
+  cmd += " --release" if release
+  cmd += " --no-codesign"
+  Bundler.with_unbundled_env do
+    sh(cmd)
+  end
+end
+
+private_lane :flutter_build_android do |options|
+  release = options[:release] || false
+  cmd = "cd .. && flutter build appbundle"
+  cmd += " --release" if release
+  sh(cmd)
+end
+
+# ── altool 직접 업로드 (deliver 우회) ──
+# fastlane deliver는 키를 임시 디렉토리에 복사할 때
+# com.apple.provenance 확장속성을 부여해 Xcode 26의 altool이 거부함.
+# .appstoreconnect/private_keys/ 위치의 키는 altool이 신뢰하므로 직접 호출.
+private_lane :altool_upload do |options|
+  ipa_path = options[:ipa_path]
+  api_key = options[:api_key]
+  UI.user_error!("❌ IPA 파일이 없습니다: #{ipa_path}") unless File.exist?(ipa_path)
+  UI.user_error!("❌ API 키 파일이 없습니다: #{api_key[:key_filepath]}") unless File.exist?(api_key[:key_filepath])
+
+  # 키 파일의 provenance/quarantine 정리 (있을 경우)
+  sh("xattr -c #{api_key[:key_filepath].shellescape} 2>/dev/null || true")
+
+  UI.message("📦 altool로 IPA 업로드: #{ipa_path}")
+  cmd = [
+    "xcrun", "altool",
+    "--upload-app",
+    "--type", "ios",
+    "--file", ipa_path,
+    "--apiKey", api_key[:key_id],
+    "--apiIssuer", api_key[:issuer_id]
+  ]
+  sh(cmd.join(" "))
+end
+
+# ── spaceship으로 심사 자동 제출 ──
+private_lane :spaceship_submit_for_review do |options|
+  api_key = options[:api_key]
+  app_identifier = options[:app_identifier]
+
+  require 'spaceship'
+  Spaceship::ConnectAPI.token = Spaceship::ConnectAPI::Token.create(
+    key_id: api_key[:key_id],
+    issuer_id: api_key[:issuer_id],
+    filepath: api_key[:key_filepath]
+  )
+
+  app = Spaceship::ConnectAPI::App.find(app_identifier)
+  UI.user_error!("❌ 앱을 찾을 수 없음: #{app_identifier}") unless app
+
+  version = app.get_latest_app_store_version
+  UI.user_error!("❌ 최신 버전을 찾을 수 없음") unless version
+
+  unless version.can_be_submitted?
+    UI.important("⚠️  심사 제출 전 필수 항목 누락:")
+    missing = []
+    missing << "스크린샷" if version.screenshot_sets.nil? || version.screenshot_sets.empty?
+    missing << "버전 정보" if version.version_string.nil?
+    UI.important("   - #{missing.join(', ')}")
+    UI.user_error!("App Store Connect에서 수동으로 보완 후 재시도하세요.")
+  end
+
+  version.submit_for_review
+  UI.success("✅ 심사 자동 제출 완료")
+end

@@ -1,0 +1,18 @@
+# fastlane Matchfile — Universal Flutter Template
+#
+# 인증서/프로비저닝 프로필을 Git 저장소로 관리.
+# match를 안 쓰고 Apple 직접 관리(get_certificates/sigh)만 쓸 경우 이 파일은 무시됩니다.
+
+# Git 저장소 URL (인증서/프로비저닝 프로필 보관용 private repo)
+# 예: https://github.com/yourorg/yourapp-certs.git
+git_url(ENV["MATCH_GIT_URL"] || "https://github.com/yourorg/UNCONFIGURED-certs.git")
+
+# 기본 타입: appstore | development | adhoc | enterprise
+type(ENV["MATCH_TYPE"] || "appstore")
+
+# team_id는 Appfile에서 자동 읽음
+# app_identifier도 Appfile에서 자동 읽음
+
+# 암호화 비밀번호 — match 최초 실행 시 환경변수로 주입
+# export MATCH_PASSWORD="안전한비밀번호"
+# 보안을 위해 셸 히스토리/GitHub Secrets/1Password CLI 사용 권장

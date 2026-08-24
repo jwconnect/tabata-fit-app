@@ -1,0 +1,14 @@
+# fastlane Appfile — Universal Flutter Template
+#
+# 모든 프로젝트별 값은 .env (또는 셸 ENV)에서 읽어옵니다.
+# Appfile은 fastlane이 명시적으로 요구하는 최소 메타데이터만 보관합니다.
+# 실제 값 검증은 Fastfile의 env_required()가 lane 진입 시 수행합니다.
+
+# iOS — ENV 우선, 없으면 에러 (Fastfile에서 처리)
+app_identifier(ENV["IOS_APP_ID"] || "com.example.UNCONFIGURED")
+apple_id(ENV["IOS_APPLE_ID"] || "")  # API Key 사용 시 불필요하지만 호환성 위해 유지
+team_id(ENV["IOS_TEAM_ID"] || "UNCONFIGURED")
+
+# Android — ENV 우선
+json_key_file(ENV["ANDROID_JSON_KEY_FILE"] || "fastlane/unconfigured.json")
+package_name(ENV["ANDROID_PACKAGE_NAME"] || "com.example.unconfigured")
