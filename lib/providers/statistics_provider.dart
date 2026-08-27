@@ -50,36 +50,34 @@ class StatisticsProvider with ChangeNotifier {
     return _sessions.fold(0.0, (sum, session) => sum + session.calories);
   }
 
+  /// 연속 운동 일수. 하루에 여러 번 운동해도 1일로 센다.
+  /// 마지막 운동이 오늘도 어제도 아니면 연속이 끊긴 것으로 본다.
   int get currentStreak {
     if (_sessions.isEmpty) return 0;
 
-    final sortedSessions = List<WorkoutSession>.from(_sessions)
-      ..sort((a, b) => b.date.compareTo(a.date));
+    // 날짜 단위로 먼저 중복 제거 — 세션 수가 아니라 날짜 수를 세야 한다
+    final days = _sessions
+        .map((s) => DateTime(s.date.year, s.date.month, s.date.day))
+        .toSet()
+        .toList()
+      ..sort((a, b) => b.compareTo(a));
 
-    int streak = 0;
-    DateTime checkDate = DateTime.now();
-    checkDate = DateTime(checkDate.year, checkDate.month, checkDate.day);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
 
-    for (var session in sortedSessions) {
-      final sessionDate = DateTime(
-        session.date.year,
-        session.date.month,
-        session.date.day,
-      );
+    if (days.first != today && days.first != yesterday) return 0;
 
-      if (sessionDate == checkDate ||
-          sessionDate == checkDate.subtract(const Duration(days: 1))) {
-        if (sessionDate != checkDate) {
-          checkDate = sessionDate;
-        }
+    int streak = 1;
+    var cursor = days.first;
+    for (final d in days.skip(1)) {
+      if (d == cursor.subtract(const Duration(days: 1))) {
         streak++;
-      } else if (sessionDate.isBefore(
-        checkDate.subtract(const Duration(days: 1)),
-      )) {
+        cursor = d;
+      } else {
         break;
       }
     }
-
     return streak;
   }
 

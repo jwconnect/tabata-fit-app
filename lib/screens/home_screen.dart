@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/workout_session.dart';
 import '../providers/timer_provider.dart';
+import '../providers/settings_provider.dart';
 import '../providers/statistics_provider.dart';
 import '../utils/app_theme.dart';
 import '../widgets/ad_banner_widget.dart';
 import 'timer_screen.dart';
+import '../models/tabata_preset.dart';
 
 // 프로그램 배경 이미지 목록
 const List<String> _programImages = [
@@ -756,19 +758,21 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       '스쿼트',
       '푸시업',
       '점핑잭',
-      '플랭크',
+      '하이니',
       '런지',
       '마운틴 클라이머',
       '버피',
-      '크런치',
+      '점프 스쿼트',
     ];
 
+    const preset = TabataPreset.classic;
     Provider.of<TimerProvider>(context, listen: false).setTimerSettings(
-      workTime: 20,
-      restTime: 10,
-      sets: 8,
-      prepareTime: 10,
-      cooldownTime: 30,
+      shuffleExercises: Provider.of<SettingsProvider>(context, listen: false).shuffleExercises,
+      workTime: preset.workTime,
+      restTime: preset.restTime,
+      sets: preset.sets,
+      prepareTime: preset.prepareTime,
+      cooldownTime: preset.cooldownTime,
       firstExerciseName: classicExercises.first,
       workoutName: '클래식 타바타',
       exercises: classicExercises,

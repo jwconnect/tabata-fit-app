@@ -52,7 +52,9 @@ void main() {
     expect(p.intervalType, IntervalType.prepare);
     expect(p.currentSet, 0);
     expect(p.currentTime, 1);
-    expect(p.totalTime, 6); // prepare + (work+rest)*sets + cooldown
+    // 마지막 세트 뒤에는 휴식이 없으므로 rest 는 sets-1 회.
+    // 예전 기대값 6 은 rest 를 sets 회로 세던 잘못된 공식을 따른 것이었다.
+    expect(p.totalTime, 5); // prepare + work*sets + rest*(sets-1) + cooldown
   });
 
   test('start runs and counts down each second', () {
@@ -210,5 +212,44 @@ void main() {
     p.reconcileAfterBackground(10);
     expect(p.currentTime, 5); // 변화 없음
     expect(p.state, TimerState.ready);
+  });
+
+  // 완료 후 "다시 시작" 이 운동 이름/목록을 날리던 회귀
+  test('restartWorkout 은 운동 이름과 목록을 보존한다', () {
+    fakeAsync((async) {
+      final p = TimerProvider()
+        ..setMuted(true)
+        ..setVibrationEnabled(false);
+      p.setTimerSettings(
+        workTime: 1, restTime: 1, sets: 2, prepareTime: 1, cooldownTime: 1,
+        firstExerciseName: '버피',
+        workoutName: '테스트 프로그램',
+        exercises: const ['버피', '스쿼트'],
+        // 이 테스트는 "이름과 목록 보존"만 본다. 셔플을 켜두면 재시작마다
+        // 순서가 바뀌어 비결정적이 된다. 셔플 자체는 exercise_order_test 에서 검증.
+        shuffleExercises: false,
+      );
+      p.startTimer();
+      async.elapse(const Duration(seconds: 60));
+      expect(p.state, TimerState.finished);
+
+      p.restartWorkout();
+      expect(p.workoutName, '테스트 프로그램');
+      expect(p.currentExerciseName, '버피');
+      expect(p.currentSet, 0);
+      p.pauseTimer();
+    });
+  });
+
+  test('setTimerSettings 는 인자를 생략한 필드를 보존한다', () {
+    final p = TimerProvider()..setMuted(true)..setVibrationEnabled(false);
+    p.setTimerSettings(
+      workTime: 20, restTime: 10, sets: 8,
+      workoutName: '원본', exercises: const ['A', 'B'],
+    );
+    p.setTimerSettings(workTime: 30);
+    expect(p.workTime, 30);
+    expect(p.workoutName, '원본');
+    expect(p.exercises, ['A', 'B']);
   });
 }

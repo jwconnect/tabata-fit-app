@@ -6,6 +6,7 @@ import '../services/sound_service.dart';
 class SettingsProvider with ChangeNotifier {
   bool _soundEnabled = true;
   bool _vibrationEnabled = true;
+  bool _shuffleExercises = true;
   bool _darkMode = false;
   String _language = 'ko';
 
@@ -16,6 +17,7 @@ class SettingsProvider with ChangeNotifier {
 
   bool get soundEnabled => _soundEnabled;
   bool get vibrationEnabled => _vibrationEnabled;
+  bool get shuffleExercises => _shuffleExercises;
   bool get darkMode => _darkMode;
   String get language => _language;
 
@@ -39,6 +41,7 @@ class SettingsProvider with ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     _soundEnabled = prefs.getBool('soundEnabled') ?? true;
     _vibrationEnabled = prefs.getBool('vibrationEnabled') ?? true;
+    _shuffleExercises = prefs.getBool('shuffleExercises') ?? true;
     _darkMode = prefs.getBool('darkMode') ?? false;
     _language = prefs.getString('language') ?? 'ko';
 
@@ -79,6 +82,14 @@ class SettingsProvider with ChangeNotifier {
     await prefs.setBool('vibrationEnabled', value);
     // SoundService에 진동 설정 동기화
     SoundService().setVibrationEnabled(value);
+    notifyListeners();
+  }
+
+  /// 운동 순서 섞기. 기본 ON — 같은 프로그램을 반복해도 순서가 달라진다.
+  Future<void> setShuffleExercises(bool value) async {
+    _shuffleExercises = value;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool('shuffleExercises', value);
     notifyListeners();
   }
 

@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/sound_service.dart';
+import '../models/tabata_preset.dart';
 
 enum TimerState { initial, ready, running, paused, finished }
 
@@ -55,7 +57,20 @@ class TimerProvider with ChangeNotifier {
   int _totalTime = 0;
   String? _firstExerciseName;
   String? _workoutName; // 운동 프로그램 이름
-  List<String> _exercises = [];
+  /// 테스트에서 시드를 고정할 수 있게 주입받는다.
+  TimerProvider({Random? random}) : _random = random ?? Random();
+
+  /// 프로그램이 준 원본 순서. 셔플의 재료가 된다.
+  List<String> _baseExercises = [];
+
+  /// 실제 재생 순서. 길이 == _sets 이며 시작 시점에 확정된다.
+  /// 매번 `index % length` 로 계산하던 방식을 대체한다 —
+  /// 셔플과 "마지막 세트만 앞 운동이 더 나오는" 비대칭을 함께 해결한다.
+  List<String> _playOrder = [];
+
+  bool _shuffleExercises = true;
+  final Random _random;
+
   int _currentExerciseIndex = 0;
 
   /// 운동 시작 안내를 전환 1초 전에 미리 재생했는지 여부.
@@ -66,7 +81,14 @@ class TimerProvider with ChangeNotifier {
   TimerState get state => _state;
   String? get firstExerciseName => _firstExerciseName;
   String? get workoutName => _workoutName; // 운동 프로그램 이름
-  List<String> get exercises => _exercises;
+  /// 프로그램이 지정한 원본 종목 목록 (순서 그대로).
+  List<String> get exercises => List.unmodifiable(_baseExercises);
+
+  /// 이번 세션의 실제 재생 순서. 길이 == sets.
+  /// 셔플이 켜져 있으면 매 세션 달라진다.
+  List<String> get playOrder => List.unmodifiable(_playOrder);
+
+  bool get shuffleExercises => _shuffleExercises;
   bool get hasRecordedSession => _hasRecordedSession;
 
   /// 세션 기록 완료 표시 (외부에서 기록 후 호출)
@@ -118,25 +140,38 @@ class TimerProvider with ChangeNotifier {
   }
 
   /// 현재 운동 이름 (운동 중일 때) - 순환 반복
+  int get workTime => _workTime;
+  int get restTime => _restTime;
+  int get prepareTime => _prepareTime;
+  int get cooldownTime => _cooldownTime;
+
+  /// 이번 세션의 실제 타이머 구성. 세션 기록/완료 화면이 이 값을 쓴다.
+  TabataPreset get currentPreset => TabataPreset(
+        workTime: _workTime,
+        restTime: _restTime,
+        sets: _sets,
+        prepareTime: _prepareTime,
+        cooldownTime: _cooldownTime,
+      );
+
   String? get currentExerciseName {
-    if (_exercises.isEmpty) return _firstExerciseName;
+    if (_playOrder.isEmpty) return _firstExerciseName;
     // 운동 목록을 순환 (1,2,3,4,1,2,3,4...)
-    final index = _currentExerciseIndex % _exercises.length;
-    return _exercises[index];
+    return _playOrder[_currentExerciseIndex.clamp(0, _playOrder.length - 1)];
   }
 
   /// 다음 운동 이름 (휴식 중일 때 표시) - 순환 반복
   String? get nextExerciseName {
-    if (_exercises.isEmpty) return _firstExerciseName;
+    if (_playOrder.isEmpty) return _firstExerciseName;
     // 다음 세트가 마지막 세트를 초과하면 null (정리운동으로 전환)
     if (_currentSet >= _sets) return null;
     // 다음 운동 인덱스도 순환
-    final nextIndex = (_currentExerciseIndex + 1) % _exercises.length;
-    return _exercises[nextIndex];
+    final n = _currentExerciseIndex + 1;
+    return n < _playOrder.length ? _playOrder[n] : null;
   }
 
   /// 총 운동 종류 개수
-  int get exerciseCount => _exercises.length;
+  int get exerciseCount => _baseExercises.length;
 
   IntervalType get intervalType => _intervalType;
   int get currentSet => _currentSet;
@@ -183,20 +218,34 @@ class TimerProvider with ChangeNotifier {
     String? firstExerciseName,
     String? workoutName,
     List<String>? exercises,
+    bool? shuffleExercises,
   }) {
     _workTime = workTime ?? _workTime;
     _restTime = restTime ?? _restTime;
     _sets = sets ?? _sets;
     _prepareTime = prepareTime ?? _prepareTime;
     _cooldownTime = cooldownTime ?? _cooldownTime;
-    _firstExerciseName = firstExerciseName;
-    _workoutName = workoutName;
-    _exercises = exercises ?? [];
+    // 다른 파라미터와 같은 null-preserve 규칙. 인자 없이 호출해도(재시작 경로)
+    // 운동 이름과 목록이 날아가지 않는다.
+    _firstExerciseName = firstExerciseName ?? _firstExerciseName;
+    _workoutName = workoutName ?? _workoutName;
+    _baseExercises = exercises ?? _baseExercises;
+    _shuffleExercises = shuffleExercises ?? _shuffleExercises;
+    _buildPlayOrder();
+    // 셔플하면 호출부가 넘긴 exercises.first 가 실제 첫 운동이 아니다.
+    // 준비 구간 음성 안내와 영상 프리로드가 이 값을 쓰므로 맞춰준다.
+    if (_playOrder.isNotEmpty) _firstExerciseName = _playOrder.first;
     _currentExerciseIndex = 0;
     _state = TimerState.ready;
     _currentSet = 0;
     _currentTime = _prepareTime;
-    _totalTime = _prepareTime + (_workTime + _restTime) * _sets + _cooldownTime;
+    _totalTime = TabataPreset.totalSecondsOf(
+      work: _workTime,
+      rest: _restTime,
+      sets: _sets,
+      prepare: _prepareTime,
+      cooldown: _cooldownTime,
+    );
     _hasRecordedSession = false; // 새 세션 시작 시 리셋
     _workStartAnnounced = false;
     notifyListeners();
@@ -215,7 +264,7 @@ class TimerProvider with ChangeNotifier {
 
     // 준비 시작 시 첫 운동명 안내
     final firstExercise =
-        _firstExerciseName ?? (_exercises.isNotEmpty ? _exercises[0] : null);
+        _firstExerciseName ?? (_playOrder.isNotEmpty ? _playOrder[0] : null);
     if (firstExercise != null) {
       _soundService.playPrepareWithExercise(firstExercise);
     } else {
@@ -238,6 +287,31 @@ class TimerProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// 재생 순서를 확정한다. 사이클(운동 목록 한 바퀴) 단위로 섞어서
+  /// 부하가 한쪽으로 쏠리지 않게 한다 — 순수 랜덤이면 같은 운동이 3연속
+  /// 나올 수 있다. 셔플을 끄면 기존과 같은 1,2,3,4,1,2... 순환이 된다.
+  void _buildPlayOrder() {
+    _playOrder = [];
+    if (_baseExercises.isEmpty) return;
+
+    String? previousLast;
+    while (_playOrder.length < _sets) {
+      final cycle = List<String>.from(_baseExercises);
+      if (_shuffleExercises) {
+        cycle.shuffle(_random);
+        // 사이클 경계에서 같은 운동이 연달아 나오지 않게
+        if (cycle.length > 1 && cycle.first == previousLast) {
+          final t = cycle[0];
+          cycle[0] = cycle[1];
+          cycle[1] = t;
+        }
+      }
+      previousLast = cycle.last;
+      _playOrder.addAll(cycle);
+    }
+    _playOrder = _playOrder.take(_sets).toList();
+  }
+
   void _playTickSound() {
     // 전환 1초 전에 운동 시작 안내를 미리 재생 — 실제 운동 시작 시점에
     // 멘트가 이미 끝나 있도록. 이 틱의 카운트다운("1초")은 대신 생략한다.
@@ -257,11 +331,19 @@ class TimerProvider with ChangeNotifier {
       notifyListeners();
       _scheduleMessageClear();
     }
-    // 운동 중간에 음성 격려 (운동 시간의 2/3 지점)
+    // 운동 중간에 강도 지시 (운동 시간의 2/3 지점)
     else if (_intervalType == IntervalType.work &&
         _currentTime == (_workTime * 2 ~/ 3) &&
         _workTime >= 15) {
-      _soundService.playWorkVoiceEncouragement(); // 음성만: "좋아요!" 등
+      _soundService.playWorkVoiceEncouragement(); // 음성만: "전부 쏟아내세요!" 등
+    }
+    // 남은 힘을 짜내는 구간 (운동 시간의 1/3 지점).
+    // 12초 안내와 겹치지 않도록 workTime >= 12 이고 t != 12 일 때만.
+    else if (_intervalType == IntervalType.work &&
+        _currentTime == (_workTime ~/ 3) &&
+        _currentTime != 12 &&
+        _workTime >= 12) {
+      _soundService.playFinalPushEncouragement(); // 음성만: "남은 힘 전부!" 등
     }
     // 운동 시작 직후 팁 안내 (운동 시간 - 3초 지점)
     else if (_intervalType == IntervalType.work &&
@@ -391,6 +473,32 @@ class TimerProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// 완료 후 "다시 시작". 운동 이름과 목록은 그대로 두고 카운터만 되돌린다.
+  /// startTimer() 를 그냥 부르면 state==finished 경로에서 setTimerSettings() 가
+  /// 인자 없이 호출되어 운동 이름이 사라진다.
+  /// 완료 후 다시 시작. 운동 목록과 이름은 유지하되 순서는 새로 섞는다.
+  void restartWorkout() {
+    _buildPlayOrder();
+    _timer?.cancel();
+    _soundService.stop();
+    _state = TimerState.ready;
+    _intervalType = IntervalType.prepare;
+    _currentSet = 0;
+    _currentExerciseIndex = 0;
+    _currentTime = _prepareTime;
+    _totalTime = TabataPreset.totalSecondsOf(
+      work: _workTime,
+      rest: _restTime,
+      sets: _sets,
+      prepare: _prepareTime,
+      cooldown: _cooldownTime,
+    );
+    _hasRecordedSession = false;
+    _workStartAnnounced = false;
+    notifyListeners();
+    startTimer();
+  }
+
   void resetTimer() {
     _timer?.cancel();
     _soundService.stop(); // TTS 중지
@@ -399,7 +507,13 @@ class TimerProvider with ChangeNotifier {
     _currentSet = 0;
     _currentExerciseIndex = 0;
     _currentTime = _prepareTime;
-    _totalTime = _prepareTime + (_workTime + _restTime) * _sets + _cooldownTime;
+    _totalTime = TabataPreset.totalSecondsOf(
+      work: _workTime,
+      rest: _restTime,
+      sets: _sets,
+      prepare: _prepareTime,
+      cooldown: _cooldownTime,
+    );
     _hasRecordedSession = false; // 리셋 시 플래그 초기화
     _workStartAnnounced = false;
     notifyListeners();

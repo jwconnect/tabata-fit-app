@@ -83,6 +83,17 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         _buildDivider(isDark),
                         _buildSwitchTile(
+                          icon: Icons.shuffle_rounded,
+                          iconColor: AppColors.primaryRed,
+                          title: '운동 순서 섞기',
+                          subtitle: '매 세션마다 순서를 무작위로',
+                          value: settingsProvider.shuffleExercises,
+                          onChanged: (value) =>
+                              settingsProvider.setShuffleExercises(value),
+                          isDark: isDark,
+                        ),
+                        _buildDivider(isDark),
+                        _buildSwitchTile(
                           icon: Icons.alarm_rounded,
                           iconColor: AppColors.accentGreen,
                           title: '매일 알림',

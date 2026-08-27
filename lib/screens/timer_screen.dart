@@ -10,6 +10,8 @@ import '../models/workout_session.dart';
 import '../utils/app_theme.dart';
 import '../widgets/ad_banner_widget.dart';
 import '../widgets/timer_ring_painter.dart';
+import '../models/tabata_preset.dart';
+import '../utils/streak_message.dart';
 
 // ── 인터벌 타이머 로직 기준선 분석 (측정: grep 기준) ─────────────────────────
 // 이 화면(timer_screen.dart)은 카운트다운 상태 머신을 소유하지 않고, 오직
@@ -233,14 +235,11 @@ class _TimerScreenState extends State<TimerScreen>
   void _saveWorkoutSession(BuildContext context, TimerProvider timerProvider) {
     final statsProvider = context.read<StatisticsProvider>();
 
-    // 운동 시간 계산 (준비/정리운동 제외, 운동+휴식 시간만)
-    final workoutDuration =
-        timerProvider.sets *
-        (TimerProvider.defaultWorkTime + TimerProvider.defaultRestTime);
-
-    // 칼로리 계산 (MET 기반: 타바타 평균 12 MET, 체중 70kg 가정)
-    // 실제: MET × 체중(kg) × 시간(시간) = 12 × 70 × (workoutDuration/3600)
-    final calories = (12.0 * 70.0 * workoutDuration / 3600.0).roundToDouble();
+    // 이번 세션의 실제 설정으로 계산한다. 예전에는 기본 상수(20/10)를 써서
+    // 초급/고급 프로그램의 기록이 실제와 어긋났다.
+    final preset = timerProvider.currentPreset;
+    final workoutDuration = preset.activeSeconds;
+    final calories = TabataPreset.estimateCalories(preset);
 
     final session = WorkoutSession(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -302,8 +301,13 @@ class _TimerScreenState extends State<TimerScreen>
 
         // 운동 완료 시 기록 저장 (한 번만)
         if (state == TimerState.finished && !timerProvider.hasRecordedSession) {
+          // 플래그는 지금 세워야 다음 프레임 전에 중복 예약을 막는다.
           timerProvider.markSessionRecorded();
-          _saveWorkoutSession(context, timerProvider);
+          // 저장은 build 밖에서 — addSession 이 notifyListeners 를 부르는데
+          // 완료 화면이 통계를 구독하므로 같은 프레임에 rebuild 가 걸린다.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _saveWorkoutSession(context, timerProvider);
+          });
         }
 
         // 운동/준비 시간에는 전체화면 비디오 UI
@@ -1420,18 +1424,129 @@ class _TimerScreenState extends State<TimerScreen>
             ),
           ),
           SizedBox(height: spacing * 0.5),
-          Text(
-            '오늘도 멋지게 해냈어요 💪',
-            style: TextStyle(
-              fontSize: subtitleFontSize,
-              color: AppColors.textSecondary,
-            ),
+          // 통계 의존 블록 — 저장이 다음 프레임에 일어나므로 Consumer 로 받는다
+          Consumer<StatisticsProvider>(
+            builder: (context, stats, _) {
+              final message =
+                  streakMessage(stats.currentStreak, stats.todaySessions.length);
+              return Column(
+                children: [
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: subtitleFontSize,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.accentGreen,
+                    ),
+                  ),
+                  SizedBox(height: spacing),
+                  _buildCompletionStats(timerProvider, baseUnit),
+                  SizedBox(height: spacing),
+                  _buildWeekDots(stats.weeklyStats, baseUnit),
+                ],
+              );
+            },
           ),
           SizedBox(height: spacing * 1.5),
           // 완료 화면 광고
           const LargeBannerAdWidget(showLabel: false),
         ],
       ),
+    );
+  }
+
+  /// 이번 세션 요약 3분할 (운동 시간 / 세트 / kcal).
+  /// timerProvider.currentPreset 에서 직접 계산하므로 저장되는 값과 항상 일치한다.
+  Widget _buildCompletionStats(TimerProvider timerProvider, double baseUnit) {
+    final preset = timerProvider.currentPreset;
+    final valueSize = (baseUnit * 4).clamp(16.0, 24.0);
+    final labelSize = (baseUnit * 2.4).clamp(10.0, 14.0);
+    final iconSize = (baseUnit * 3.5).clamp(14.0, 20.0);
+
+    Widget cell(IconData icon, String value, String label) => Expanded(
+          child: Column(
+            children: [
+              Icon(icon, color: AppColors.accentGreen, size: iconSize),
+              SizedBox(height: baseUnit * 0.6),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: valueSize,
+                  fontWeight: FontWeight.w800,
+                  color: Colors.white,
+                ),
+              ),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: labelSize,
+                  color: AppColors.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Row(
+      children: [
+        cell(Icons.schedule_rounded, _formatTime(preset.activeSeconds), '운동 시간'),
+        cell(Icons.repeat_rounded, '${preset.sets}', '세트'),
+        cell(
+          Icons.local_fire_department_rounded,
+          '${TabataPreset.estimateCalories(preset).round()}',
+          'kcal',
+        ),
+      ],
+    );
+  }
+
+  /// 이번 주 월~일 점 7개. 운동한 날은 채우고 오늘은 테두리로 강조한다.
+  /// "하나만 더 채우면" 이라는 시각적 압력이 문구보다 강하다.
+  Widget _buildWeekDots(Map<int, int> weeklyStats, double baseUnit) {
+    const labels = ['월', '화', '수', '목', '금', '토', '일'];
+    final dot = (baseUnit * 3.2).clamp(14.0, 22.0);
+    final labelSize = (baseUnit * 2.2).clamp(9.0, 12.0);
+    final todayWeekday = DateTime.now().weekday; // 1=월 … 7=일
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: List.generate(7, (i) {
+        final weekday = i + 1;
+        final done = (weeklyStats[weekday] ?? 0) > 0;
+        final isToday = weekday == todayWeekday;
+        return Column(
+          children: [
+            Container(
+              width: dot,
+              height: dot,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: done
+                    ? AppColors.accentGreen
+                    : Colors.white.withValues(alpha: 0.12),
+                border: isToday
+                    ? Border.all(color: AppColors.accentGreen, width: 2)
+                    : null,
+              ),
+              child: done
+                  ? Icon(Icons.check, size: dot * 0.6, color: Colors.black)
+                  : null,
+            ),
+            SizedBox(height: baseUnit * 0.5),
+            Text(
+              labels[i],
+              style: TextStyle(
+                fontSize: labelSize,
+                color: isToday
+                    ? AppColors.accentGreen
+                    : AppColors.textSecondary,
+                fontWeight: isToday ? FontWeight.w700 : FontWeight.w400,
+              ),
+            ),
+          ],
+        );
+      }),
     );
   }
 
@@ -1494,7 +1609,7 @@ class _TimerScreenState extends State<TimerScreen>
                     child: _buildGradientButton(
                       onPressed: () {
                         HapticFeedback.mediumImpact();
-                        timerProvider.startTimer();
+                        timerProvider.restartWorkout();
                       },
                       icon: Icons.replay_rounded,
                       label: '다시 시작',
