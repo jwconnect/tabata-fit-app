@@ -25,78 +25,79 @@ class TTSStrings {
   static const Map<AppLanguage, Map<String, String>> strings = {
     AppLanguage.ko: {
       // 고정 안내
-      'prepare': '준비하세요',
-      'prepareWithExercise': '준비하세요. 첫 운동은 {exercise}입니다',
-      'workStart': '운동 시작!',
-      'workStartWithExercise': '{exercise} 시작!',
-      'rest': '휴식',
-      'restWithNext': '휴식. 다음은 {exercise}',
-      'tenSecondsWarning': '10초 남았습니다',
-      'cooldownStart': '정리운동. 천천히 마무리하세요',
-      'finish': '운동 완료! 정말 수고하셨습니다',
-      'nextExercise': '다음 운동, {exercise}',
-      'firstExercise': '첫 운동은 {exercise}입니다',
+      'prepare': '준비!',
+      'prepareWithExercise': '준비! 첫 종목, {exercise}',
+      'workStart': '시작!',
+      'workStartWithExercise': '{exercise}, 시작!',
+      'rest': '휴식!',
+      'restWithNext': '휴식! 다음, {exercise}',
+      'tenSecondsWarning': '10초 남았다!',
+      'cooldownStart': '정리운동! 천천히 마무리한다',
+      'finish': '운동 끝! 수고했다!',
+      'nextExercise': '다음, {exercise}',
+      'firstExercise': '첫 종목, {exercise}',
       'setAnnounce': '{set} 세트',
     },
     AppLanguage.en: {
       // Fixed announcements
-      'prepare': 'Get ready',
-      'prepareWithExercise': 'Get ready. First exercise is {exercise}',
-      'workStart': 'Start!',
-      'workStartWithExercise': '{exercise}, start!',
-      'rest': 'Rest',
-      'restWithNext': 'Rest. Next is {exercise}',
-      'tenSecondsWarning': '10 seconds left',
-      'cooldownStart': 'Cool down. Finish slowly',
-      'finish': 'Workout complete! Great job!',
+      'prepare': 'Ready!',
+      'prepareWithExercise': 'Ready! First up, {exercise}',
+      'workStart': 'Go!',
+      'workStartWithExercise': '{exercise}, go!',
+      'rest': 'Rest!',
+      'restWithNext': 'Rest! Next, {exercise}',
+      'tenSecondsWarning': 'Ten seconds left!',
+      'cooldownStart': 'Cool down! Finish it slow',
+      'finish': 'Workout done! Good work!',
       'nextExercise': 'Next, {exercise}',
-      'firstExercise': 'First exercise is {exercise}',
+      'firstExercise': 'First up, {exercise}',
       'setAnnounce': 'Set {set}',
     },
   };
 
-  // 운동 중 음성 격려 (짧고 강렬하게)
+  // 운동 중 음성 — 타바타의 핵심은 강도다. 격려가 아니라 올아웃 지시를 내린다.
+  // (원 프로토콜은 170% VO2max 전력. "끝나고 괜찮다면 제대로 안 한 것")
   static const Map<AppLanguage, List<String>> workVoiceMessages = {
     AppLanguage.ko: [
-      '좋아요!',
-      '잘하고 있어요!',
-      '그 자세 유지!',
-      '끝까지!',
-      '포기하지 마세요!',
-      '할 수 있어요!',
-      '파이팅!',
-      '조금만 더!',
+      '전부 쏟아내!',
+      '더 빠르게!',
+      '한계까지 간다!',
+      '여기서 더!',
+      '숨이 차야 정상이다!',
+      '속도 올려!',
+      '지금이 전부다!',
+      '더, 더, 더!',
     ],
     AppLanguage.en: [
-      'Great!',
-      'You\'re doing great!',
-      'Keep that form!',
-      'Push through!',
-      'Don\'t give up!',
-      'You can do it!',
-      'Let\'s go!',
-      'Almost there!',
+      'Give everything!',
+      'Faster!',
+      'To your limit!',
+      'More right here!',
+      'You should be gasping!',
+      'Pick up the pace!',
+      'This is all you have!',
+      'More, more, more!',
     ],
   };
 
   // 운동 중 화면 팁 (자세/팁 안내)
   static const Map<AppLanguage, List<String>> workDisplayMessages = {
     AppLanguage.ko: [
-      '속도보다 정확한 자세가 중요해요',
-      '코어에 힘을 주세요',
-      '호흡을 멈추지 마세요',
-      '힘들면 동작을 작게 해도 괜찮아요',
-      '자신의 페이스를 유지하세요',
-      '무릎이 발끝을 넘지 않게 주의하세요',
-      '허리를 곧게 펴세요',
-      '시선은 정면을 향하세요',
+      '속도보다 자세다',
+      '코어에 힘 준다',
+      '호흡 멈추지 마',
+      '힘들 때가 효과 나는 구간이다',
+      '20초 안에 전부 쓴다',
+      '무릎이 발끝을 넘지 않게 한다',
+      '허리 곧게 편다',
+      '시선은 정면이다',
     ],
     AppLanguage.en: [
       'Form matters more than speed',
       'Engage your core',
       'Keep breathing',
-      'Scale down if needed',
-      'Maintain your pace',
+      'The hard part is where it works',
+      'Spend it all in 20 seconds',
       'Keep knees behind toes',
       'Keep your back straight',
       'Look forward',
@@ -106,12 +107,12 @@ class TTSStrings {
   // 휴식 중 화면 팁
   static const Map<AppLanguage, List<String>> restDisplayMessages = {
     AppLanguage.ko: [
-      '코로 깊게 들이쉬고 입으로 내쉬세요',
-      '심박수를 안정시키세요',
-      '다음 동작을 머릿속으로 준비하세요',
-      '어깨와 목의 긴장을 풀어주세요',
-      '물 한 모금 마셔도 좋아요',
-      '깊은 호흡으로 산소를 공급하세요',
+      '코로 들이쉬고 입으로 내쉰다',
+      '심박수 안정시킨다',
+      '다음 동작 머릿속으로 준비한다',
+      '어깨와 목 힘 뺀다',
+      '물 한 모금 마셔도 된다',
+      '깊게 호흡한다',
     ],
     AppLanguage.en: [
       'Breathe in through nose, out through mouth',
@@ -123,32 +124,32 @@ class TTSStrings {
     ],
   };
 
-  // 마지막 10초 격려
+  // 남은 힘을 짜내는 구간. 버티라는 말 대신 더 쏟으라고 한다.
   static const Map<AppLanguage, List<String>> finalPushMessages = {
     AppLanguage.ko: [
-      '마지막이에요!',
-      '거의 다 왔어요!',
-      '끝까지 힘내세요!',
-      '조금만 버텨요!',
+      '남은 힘 전부!',
+      '더 짜낸다!',
+      '아끼지 마!',
+      '끝까지 최대로!',
     ],
     AppLanguage.en: [
-      'Last one!',
-      'Almost there!',
-      'Push to the finish!',
-      'Hang in there!',
+      'Everything you have left!',
+      'Squeeze out more!',
+      'Do not hold back!',
+      'Max it out to the end!',
     ],
   };
 
   // 정리운동 화면 팁
   static const Map<AppLanguage, List<String>> cooldownDisplayMessages = {
     AppLanguage.ko: [
-      '심호흡으로 심박수를 낮추세요',
-      '어깨를 천천히 돌려주세요',
-      '목을 좌우로 스트레칭하세요',
-      '팔을 위로 뻗어 기지개를 켜세요',
-      '허벅지 앞쪽을 스트레칭하세요',
-      '종아리를 늘려주세요',
-      '수고하셨습니다! 물 드세요',
+      '심호흡으로 심박수 낮춘다',
+      '어깨 천천히 돌린다',
+      '목 좌우로 늘린다',
+      '팔 위로 뻗는다',
+      '허벅지 앞쪽 늘린다',
+      '종아리 늘린다',
+      '수고했다! 물 마신다',
     ],
     AppLanguage.en: [
       'Lower heart rate with deep breaths',
@@ -164,14 +165,14 @@ class TTSStrings {
   // 정리운동 음성 안내 (부드럽고 천천히)
   static const Map<AppLanguage, List<String>> cooldownVoiceMessages = {
     AppLanguage.ko: [
-      '깊게 호흡하세요',
-      '천천히 스트레칭하세요',
-      '심박수가 내려가고 있어요',
-      '잘하셨어요',
-      '몸의 긴장을 풀어주세요',
-      '숨을 깊게 들이쉬고 내쉬세요',
-      '거의 끝났어요',
-      '오늘도 수고하셨습니다',
+      '깊게 호흡한다',
+      '천천히 늘린다',
+      '심박수 내려간다',
+      '잘했다',
+      '몸에 힘 뺀다',
+      '깊게 들이쉬고 내쉰다',
+      '거의 끝났다',
+      '오늘도 수고했다',
     ],
     AppLanguage.en: [
       'Breathe deeply',
@@ -287,7 +288,10 @@ class SoundService {
       AudioContext(
         android: const AudioContextAndroid(
           contentType: AndroidContentType.speech,
-          usageType: AndroidUsageType.assistanceSonification,
+          // media 여야 STREAM_MUSIC 을 타서 사용자의 미디어 볼륨 조절이 먹는다.
+          // assistanceSonification 은 시스템 사운드 계열이라 미디어 볼륨과 무관하게
+          // 재생돼 소리를 줄일 수 없었다.
+          usageType: AndroidUsageType.media,
           audioFocus: AndroidAudioFocus.none,
         ),
         iOS: AudioContextIOS(
