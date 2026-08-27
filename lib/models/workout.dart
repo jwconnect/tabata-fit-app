@@ -1,3 +1,5 @@
+import 'tabata_preset.dart';
+
 class Workout {
   final String id;
   final String name;
@@ -8,6 +10,9 @@ class Workout {
   final List<String> muscleGroups;
   final List<String> instructions;
   final List<String> tips;
+  /// 난이도에서 파생되는 타이머 구성 (단일 진실 공급원)
+  TabataPreset get preset => TabataPreset.forDifficulty(difficulty);
+
 
   Workout({
     required this.id,
@@ -59,7 +64,7 @@ final List<Workout> defaultWorkouts = [
     description: '낮은 충격의 운동으로 구성된 초보자를 위한 타바타입니다.',
     difficulty: 'BEGINNER',
     muscleGroups: ['전신'],
-    instructions: ['제자리 걷기', '무릎 올리기', '벽 푸시업', '플랭크'],
+    instructions: ['제자리 걷기', '무릎 올리기', '벽 푸시업', '글루트 브릿지'],
     tips: ['자신의 페이스에 맞춰 진행하세요.', '휴식 시간을 늘려도 좋습니다.'],
   ),
   Workout(
@@ -68,7 +73,7 @@ final List<Workout> defaultWorkouts = [
     description: '하체 근력 강화를 위한 타바타 운동입니다.',
     difficulty: 'BEGINNER',
     muscleGroups: ['하체', '둔근'],
-    instructions: ['스쿼트', '런지', '카프레이즈', '글루트 브릿지'],
+    instructions: ['스쿼트', '런지', '점프 스쿼트', '글루트 브릿지'],
     tips: ['무릎이 발끝을 넘지 않도록 주의하세요.'],
   ),
 
@@ -94,11 +99,11 @@ final List<Workout> defaultWorkouts = [
   Workout(
     id: 'tabata_core',
     name: '코어 강화 타바타',
-    description: '복부와 코어 근육 강화를 위한 타바타입니다.',
+    description: '복부와 코어 자극에 집중한 구성입니다. 전력 질주형 타바타와 달리 근지구력 위주라 강도는 낮습니다.',
     difficulty: 'INTERMEDIATE',
     muscleGroups: ['코어', '복근'],
     instructions: ['플랭크', '크런치', '레그레이즈', '러시안 트위스트'],
-    tips: ['허리가 바닥에서 뜨지 않도록 주의하세요.'],
+    tips: ['허리가 바닥에서 뜨지 않도록 주의하세요.', '정통 타바타의 고강도를 원하면 클래식 또는 HIIT를 선택하세요.'],
   ),
   Workout(
     id: 'tabata_upper_body',
@@ -106,7 +111,7 @@ final List<Workout> defaultWorkouts = [
     description: '팔, 어깨, 가슴 근력 강화를 위한 타바타입니다.',
     difficulty: 'INTERMEDIATE',
     muscleGroups: ['상체', '팔', '어깨'],
-    instructions: ['푸시업', '벽 푸시업', '플랭크', '마운틴 클라이머'],
+    instructions: ['푸시업', '벽 푸시업', '플랭크 잭', '마운틴 클라이머'],
     tips: ['팔꿈치 각도를 45도로 유지하세요.', '코어에 힘을 주세요.'],
   ),
 
@@ -115,7 +120,7 @@ final List<Workout> defaultWorkouts = [
     id: 'tabata_classic',
     name: '클래식 타바타',
     description: '20초 운동, 10초 휴식, 8세트의 오리지널 타바타 프로토콜입니다.',
-    difficulty: 'ADVANCED',
+    difficulty: 'INTERMEDIATE',
     muscleGroups: ['전신', '심폐'],
     instructions: ['버피', '스쿼트', '푸시업', '마운틴 클라이머'],
     tips: ['최대 강도로 수행하세요.', '자세가 무너지지 않도록 주의하세요.'],

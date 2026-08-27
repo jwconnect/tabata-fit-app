@@ -4,6 +4,7 @@ import 'package:video_player/video_player.dart';
 import '../models/workout.dart';
 import '../models/exercise.dart';
 import '../providers/timer_provider.dart';
+import '../providers/settings_provider.dart';
 import '../utils/app_theme.dart';
 import 'timer_screen.dart';
 
@@ -242,26 +243,13 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   }
 
   Widget _buildInfoCard(bool isDark) {
-    int workTime = 20;
-    int restTime = 10;
-    int sets = 8;
-
-    if (widget.workout.difficulty == 'BEGINNER') {
-      workTime = 20;
-      restTime = 15;
-      sets = 6;
-    } else if (widget.workout.difficulty == 'INTERMEDIATE') {
-      workTime = 20;
-      restTime = 10;
-      sets = 8;
-    } else if (widget.workout.difficulty == 'ADVANCED') {
-      workTime = 25;
-      restTime = 10;
-      sets = 10;
-    }
+    final preset = widget.workout.preset;
+    final workTime = preset.workTime;
+    final restTime = preset.restTime;
+    final sets = preset.sets;
 
     final exerciseCount = widget.workout.instructions.length;
-    final totalTime = 10 + (workTime + restTime) * sets + 30;
+    final totalTime = preset.totalSeconds;
 
     // 반복 횟수 계산 (6세트 / 4운동 = 1.5회 → "1회 + 2동작" 또는 "2회 순환")
     final fullCycles = sets ~/ exerciseCount;
@@ -743,33 +731,19 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   void _startWorkout(BuildContext context) {
     final timerProvider = Provider.of<TimerProvider>(context, listen: false);
 
-    int workTime = 20;
-    int restTime = 10;
-    int sets = 8;
-
-    if (widget.workout.difficulty == 'BEGINNER') {
-      workTime = 20;
-      restTime = 15;
-      sets = 6;
-    } else if (widget.workout.difficulty == 'INTERMEDIATE') {
-      workTime = 20;
-      restTime = 10;
-      sets = 8;
-    } else if (widget.workout.difficulty == 'ADVANCED') {
-      workTime = 25;
-      restTime = 10;
-      sets = 10;
-    }
+    final preset = widget.workout.preset;
 
     // 운동 프로그램의 운동 목록 가져오기
     final exercises = widget.workout.instructions;
 
+    final settings = context.read<SettingsProvider>();
     timerProvider.setTimerSettings(
-      workTime: workTime,
-      restTime: restTime,
-      sets: sets,
-      prepareTime: 10,
-      cooldownTime: 30,
+      shuffleExercises: settings.shuffleExercises,
+      workTime: preset.workTime,
+      restTime: preset.restTime,
+      sets: preset.sets,
+      prepareTime: preset.prepareTime,
+      cooldownTime: preset.cooldownTime,
       firstExerciseName: exercises.isNotEmpty ? exercises.first : null,
       workoutName: widget.workout.name,
       exercises: exercises,

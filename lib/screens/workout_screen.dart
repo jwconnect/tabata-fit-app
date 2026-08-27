@@ -6,6 +6,7 @@ import '../models/workout.dart';
 import '../models/exercise.dart';
 import '../utils/app_theme.dart';
 import 'workout_detail_screen.dart';
+import '../models/tabata_preset.dart';
 
 class WorkoutScreen extends StatefulWidget {
   const WorkoutScreen({super.key});
@@ -539,31 +540,11 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     );
   }
 
-  String _getWorkoutDuration(String difficulty) {
-    switch (difficulty) {
-      case 'BEGINNER':
-        return '약 6분';
-      case 'INTERMEDIATE':
-        return '약 8분';
-      case 'ADVANCED':
-        return '약 10분';
-      default:
-        return '약 8분';
-    }
-  }
+  String _getWorkoutDuration(String difficulty) =>
+      TabataPreset.forDifficulty(difficulty).durationLabel;
 
-  int _getWorkoutSets(String difficulty) {
-    switch (difficulty) {
-      case 'BEGINNER':
-        return 6;
-      case 'INTERMEDIATE':
-        return 8;
-      case 'ADVANCED':
-        return 10;
-      default:
-        return 8;
-    }
-  }
+  int _getWorkoutSets(String difficulty) =>
+      TabataPreset.forDifficulty(difficulty).sets;
 
   void _openWorkoutDetail(BuildContext context, Workout workout) {
     Navigator.push(
