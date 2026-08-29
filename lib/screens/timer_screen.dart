@@ -48,6 +48,15 @@ class _TimerScreenState extends State<TimerScreen>
   // 앱이 백그라운드로 간 시각(ms). 복귀 시 경과분을 타이머에 반영하기 위해 사용.
   int? _backgroundedAtMs;
 
+  // dispose() 에서는 context 로 provider 를 못 읽으므로 미리 붙잡아 둔다.
+  TimerProvider? _timerRef;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _timerRef = context.read<TimerProvider>();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -138,6 +147,9 @@ class _TimerScreenState extends State<TimerScreen>
 
   @override
   void dispose() {
+    // 어떤 경로로 화면이 사라지든 타이머가 남지 않게 하는 마지막 방어선.
+    // TimerProvider 는 앱 전역이라 화면이 pop 돼도 Timer.periodic 이 계속 돈다.
+    _timerRef?.stopAndReset();
     WidgetsBinding.instance.removeObserver(this);
     _pulseController.dispose();
     _glowController.dispose();
@@ -254,6 +266,62 @@ class _TimerScreenState extends State<TimerScreen>
     statsProvider.addSession(session);
   }
 
+  /// 운동이 진행 중인지. 준비 구간도 running 이므로 포함된다.
+  bool _isActive(TimerProvider p) => p.state == TimerState.running;
+
+  /// 이탈 요청 처리. 진행 중이면 확인을 받고, 아니면 바로 나간다.
+  /// X 버튼과 시스템 뒤로가기가 이 경로를 공유한다.
+  Future<void> _handleExit() async {
+    final timer = context.read<TimerProvider>();
+    if (_isActive(timer) && !await _confirmExit()) return;
+    if (!mounted) return;
+    timer.stopAndReset();
+    Navigator.of(context).pop();
+  }
+
+  Future<bool> _confirmExit() async {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: isDark ? AppColors.cardDark : Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+        ),
+        title: Text(
+          '운동을 중단할까요?',
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: isDark ? Colors.white : Colors.black87,
+          ),
+        ),
+        content: Text(
+          '지금 나가면 진행한 기록이 저장되지 않습니다.',
+          style: TextStyle(
+            fontSize: 14,
+            color: isDark ? AppColors.textSecondary : Colors.black54,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('계속하기'),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primaryRed,
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('중단'),
+          ),
+        ],
+      ),
+    );
+    return result ?? false;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Consumer<TimerProvider>(
@@ -317,68 +385,98 @@ class _TimerScreenState extends State<TimerScreen>
                 intervalType == IntervalType.rest) &&
             state != TimerState.finished;
 
-        return Scaffold(
-          backgroundColor: AppColors.deepBlack,
-          body: Stack(
-            children: [
-              // 전체 화면 비디오 배경
-              if (showFullScreenVideo &&
-                  _isVideoInitialized &&
-                  _videoController != null &&
-                  _videoController!.value.isInitialized) ...[
-                // 1. 그라데이션 배경
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: RadialGradient(
-                        center: Alignment.center,
-                        radius: 1.2,
-                        colors: [
-                          intervalColor.withValues(alpha: 0.4),
-                          AppColors.deepBlack,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // 2. 메인 비디오 (원본 비율)
-                Positioned.fill(
-                  child: Center(
+        return PopScope(
+          // 운동 중이면 시스템 뒤로가기를 가로채 확인을 받는다.
+          canPop: !_isActive(timerProvider),
+          // X 버튼과 같은 경로를 쓴다. 두 이탈 경로가 갈라지지 않게.
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            _handleExit();
+          },
+          child: Scaffold(
+            backgroundColor: AppColors.deepBlack,
+            body: Stack(
+              children: [
+                // 전체 화면 비디오 배경
+                if (showFullScreenVideo &&
+                    _isVideoInitialized &&
+                    _videoController != null &&
+                    _videoController!.value.isInitialized) ...[
+                  // 1. 그라데이션 배경
+                  Positioned.fill(
                     child: Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 16),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(20),
-                        boxShadow: [
-                          BoxShadow(
-                            color: intervalColor.withValues(alpha: 0.4),
-                            blurRadius: 30,
-                            spreadRadius: 5,
-                          ),
-                        ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(20),
-                        child: AspectRatio(
-                          aspectRatio: _videoController!.value.aspectRatio,
-                          child: VideoPlayer(_videoController!),
+                        gradient: RadialGradient(
+                          center: Alignment.center,
+                          radius: 1.2,
+                          colors: [
+                            intervalColor.withValues(alpha: 0.4),
+                            AppColors.deepBlack,
+                          ],
                         ),
                       ),
                     ),
                   ),
-                ),
-              ] else if (showFullScreenVideo)
-                // 비디오 로딩 중 배경
-                Positioned.fill(
-                  child: AnimatedBuilder(
+                  // 2. 메인 비디오 (원본 비율)
+                  Positioned.fill(
+                    child: Center(
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 16),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          boxShadow: [
+                            BoxShadow(
+                              color: intervalColor.withValues(alpha: 0.4),
+                              blurRadius: 30,
+                              spreadRadius: 5,
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(20),
+                          child: AspectRatio(
+                            aspectRatio: _videoController!.value.aspectRatio,
+                            child: VideoPlayer(_videoController!),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ] else if (showFullScreenVideo)
+                  // 비디오 로딩 중 배경
+                  Positioned.fill(
+                    child: AnimatedBuilder(
+                      animation: _glowAnimation,
+                      builder: (context, child) {
+                        return Container(
+                          decoration: BoxDecoration(
+                            gradient: RadialGradient(
+                              center: Alignment.center,
+                              radius: 1.5,
+                              colors: [
+                                intervalColor.withValues(alpha: 0.3),
+                                AppColors.deepBlack,
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  )
+                else
+                  // 기본 배경 (완료/정리 시간)
+                  AnimatedBuilder(
                     animation: _glowAnimation,
                     builder: (context, child) {
                       return Container(
                         decoration: BoxDecoration(
                           gradient: RadialGradient(
                             center: Alignment.center,
-                            radius: 1.5,
+                            radius: 1.2,
                             colors: [
-                              intervalColor.withValues(alpha: 0.3),
+                              intervalColor.withValues(
+                                alpha: _glowAnimation.value * 0.3,
+                              ),
                               AppColors.deepBlack,
                             ],
                           ),
@@ -386,236 +484,227 @@ class _TimerScreenState extends State<TimerScreen>
                       );
                     },
                   ),
-                )
-              else
-                // 기본 배경 (완료/정리 시간)
-                AnimatedBuilder(
-                  animation: _glowAnimation,
-                  builder: (context, child) {
-                    return Container(
+
+                // 비디오 위 오버레이 (어둡게)
+                if (showFullScreenVideo)
+                  Positioned.fill(
+                    child: Container(
                       decoration: BoxDecoration(
-                        gradient: RadialGradient(
-                          center: Alignment.center,
-                          radius: 1.2,
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
                           colors: [
-                            intervalColor.withValues(
-                              alpha: _glowAnimation.value * 0.3,
-                            ),
-                            AppColors.deepBlack,
+                            Colors.black.withValues(alpha: 0.4),
+                            Colors.black.withValues(alpha: 0.1),
+                            Colors.black.withValues(alpha: 0.1),
+                            Colors.black.withValues(alpha: 0.6),
                           ],
+                          stops: const [0.0, 0.2, 0.7, 1.0],
                         ),
+                      ),
+                    ),
+                  ),
+
+                // 메인 UI
+                Builder(
+                  builder: (context) {
+                    // 반응형 레이아웃 값 계산
+                    final screenSize = MediaQuery.of(context).size;
+                    final shortestSide = screenSize.shortestSide;
+                    final baseUnit = shortestSide / 100;
+
+                    final bottomPadding = (baseUnit * 5).clamp(16.0, 40.0);
+                    final spacingSmall = (baseUnit * 3).clamp(8.0, 16.0);
+                    final spacingLarge = (baseUnit * 8).clamp(30.0, 60.0);
+                    final spacingMedium = (baseUnit * 6).clamp(24.0, 50.0);
+
+                    return SafeArea(
+                      child: Column(
+                        children: [
+                          // 상단 바
+                          _buildTopBar(timerProvider),
+
+                          // 중앙 콘텐츠 영역.
+                          // 완료 상태에서는 00:00 타이머를 보여줄 이유가 없고,
+                          // 이 공간을 완료 카드에 넘겨야 오버플로가 나지 않는다.
+                          if (state != TimerState.finished)
+                            Expanded(
+                            child: Center(
+                              child: SingleChildScrollView(
+                                child: showFullScreenVideo
+                                    ? _buildFullScreenVideoOverlay(
+                                        timerProvider,
+                                        intervalType,
+                                        intervalColor,
+                                        currentTime,
+                                        progress,
+                                        currentSet,
+                                        totalSets,
+                                        state,
+                                      )
+                                    : Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          // 기존 UI (정리운동/완료)
+                                          _buildIntervalBadge(
+                                            intervalType,
+                                            intervalColor,
+                                          ),
+                                          SizedBox(height: spacingLarge),
+                                          _buildMainTimer(
+                                            currentTime,
+                                            progress,
+                                            intervalColor,
+                                            state,
+                                          ),
+                                          SizedBox(height: spacingMedium),
+                                          if (currentSet > 0)
+                                            _buildSetIndicator(
+                                              currentSet,
+                                              totalSets,
+                                              intervalColor,
+                                            ),
+                                          // 정리운동 안내 메시지
+                                          if (intervalType ==
+                                                  IntervalType.cooldown &&
+                                              state == TimerState.running &&
+                                              timerProvider
+                                                      .currentDisplayMessage !=
+                                                  null)
+                                            Padding(
+                                              padding: EdgeInsets.only(
+                                                top: spacingMedium,
+                                              ),
+                                              child: Container(
+                                                margin: EdgeInsets.symmetric(
+                                                  horizontal: spacingMedium,
+                                                ),
+                                                padding: EdgeInsets.symmetric(
+                                                  horizontal: spacingMedium,
+                                                  vertical: spacingSmall,
+                                                ),
+                                                decoration: BoxDecoration(
+                                                  color: Colors.black.withValues(
+                                                    alpha: 0.6,
+                                                  ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(16),
+                                                  border: Border.all(
+                                                    color: intervalColor
+                                                        .withValues(alpha: 0.5),
+                                                    width: 1.5,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  timerProvider
+                                                      .currentDisplayMessage!,
+                                                  style: GoogleFonts.doHyeon(
+                                                    fontSize: (baseUnit * 4.5)
+                                                        .clamp(16.0, 24.0),
+                                                    color: Colors.white,
+                                                    height: 1.3,
+                                                  ),
+                                                  textAlign: TextAlign.center,
+                                                ),
+                                              ),
+                                            ),
+                                          // 정리운동 건너뛰기 버튼
+                                          if (intervalType ==
+                                                  IntervalType.cooldown &&
+                                              state == TimerState.running)
+                                            Padding(
+                                              padding: EdgeInsets.only(
+                                                top: spacingLarge,
+                                              ),
+                                              child: GestureDetector(
+                                                onTap: () =>
+                                                    timerProvider.finishWorkout(),
+                                                child: Container(
+                                                  padding: EdgeInsets.symmetric(
+                                                    horizontal: spacingLarge,
+                                                    vertical: spacingSmall,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    gradient: LinearGradient(
+                                                      colors: [
+                                                        AppColors.primaryRed,
+                                                        AppColors.primaryRedDark,
+                                                      ],
+                                                    ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(25),
+                                                    boxShadow: [
+                                                      BoxShadow(
+                                                        color: AppColors
+                                                            .primaryRed
+                                                            .withValues(alpha: 0.4),
+                                                        blurRadius: 15,
+                                                        offset: const Offset(
+                                                          0,
+                                                          5,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        Icons
+                                                            .check_circle_rounded,
+                                                        color: Colors.white,
+                                                        size: (baseUnit * 5)
+                                                            .clamp(20.0, 28.0),
+                                                      ),
+                                                      SizedBox(
+                                                        width: spacingSmall,
+                                                      ),
+                                                      Text(
+                                                        '운동 완료',
+                                                        style: TextStyle(
+                                                          fontSize: (baseUnit * 4)
+                                                              .clamp(14.0, 20.0),
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                          color: Colors.white,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                              ),
+                            ),
+                          ),
+
+                          // 완료 메시지 — Expanded 바깥이라 그대로 두면 남은 공간을
+                          // 넘겨 오버플로가 난다. 자체 스크롤을 주고 화면 절반까지만
+                          // 차지하게 해서 컨트롤 버튼 자리를 남긴다.
+                          if (state == TimerState.finished)
+                            Expanded(
+                              child: SingleChildScrollView(
+                                child: _buildCompletionCard(
+                                  context,
+                                  timerProvider,
+                                ),
+                              ),
+                            ),
+
+                          // 컨트롤 버튼
+                          _buildControlButtons(timerProvider, state),
+
+                          SizedBox(height: bottomPadding),
+                        ],
                       ),
                     );
                   },
                 ),
-
-              // 비디오 위 오버레이 (어둡게)
-              if (showFullScreenVideo)
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withValues(alpha: 0.4),
-                          Colors.black.withValues(alpha: 0.1),
-                          Colors.black.withValues(alpha: 0.1),
-                          Colors.black.withValues(alpha: 0.6),
-                        ],
-                        stops: const [0.0, 0.2, 0.7, 1.0],
-                      ),
-                    ),
-                  ),
-                ),
-
-              // 메인 UI
-              Builder(
-                builder: (context) {
-                  // 반응형 레이아웃 값 계산
-                  final screenSize = MediaQuery.of(context).size;
-                  final shortestSide = screenSize.shortestSide;
-                  final baseUnit = shortestSide / 100;
-
-                  final bottomPadding = (baseUnit * 5).clamp(16.0, 40.0);
-                  final spacingSmall = (baseUnit * 3).clamp(8.0, 16.0);
-                  final spacingLarge = (baseUnit * 8).clamp(30.0, 60.0);
-                  final spacingMedium = (baseUnit * 6).clamp(24.0, 50.0);
-
-                  return SafeArea(
-                    child: Column(
-                      children: [
-                        // 상단 바
-                        _buildTopBar(timerProvider),
-
-                        // 중앙 콘텐츠 영역
-                        Expanded(
-                          child: Center(
-                            child: SingleChildScrollView(
-                              child: showFullScreenVideo
-                                  ? _buildFullScreenVideoOverlay(
-                                      timerProvider,
-                                      intervalType,
-                                      intervalColor,
-                                      currentTime,
-                                      progress,
-                                      currentSet,
-                                      totalSets,
-                                      state,
-                                    )
-                                  : Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        // 기존 UI (정리운동/완료)
-                                        _buildIntervalBadge(
-                                          intervalType,
-                                          intervalColor,
-                                        ),
-                                        SizedBox(height: spacingLarge),
-                                        _buildMainTimer(
-                                          currentTime,
-                                          progress,
-                                          intervalColor,
-                                          state,
-                                        ),
-                                        SizedBox(height: spacingMedium),
-                                        if (currentSet > 0)
-                                          _buildSetIndicator(
-                                            currentSet,
-                                            totalSets,
-                                            intervalColor,
-                                          ),
-                                        // 정리운동 안내 메시지
-                                        if (intervalType ==
-                                                IntervalType.cooldown &&
-                                            state == TimerState.running &&
-                                            timerProvider
-                                                    .currentDisplayMessage !=
-                                                null)
-                                          Padding(
-                                            padding: EdgeInsets.only(
-                                              top: spacingMedium,
-                                            ),
-                                            child: Container(
-                                              margin: EdgeInsets.symmetric(
-                                                horizontal: spacingMedium,
-                                              ),
-                                              padding: EdgeInsets.symmetric(
-                                                horizontal: spacingMedium,
-                                                vertical: spacingSmall,
-                                              ),
-                                              decoration: BoxDecoration(
-                                                color: Colors.black.withValues(
-                                                  alpha: 0.6,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(16),
-                                                border: Border.all(
-                                                  color: intervalColor
-                                                      .withValues(alpha: 0.5),
-                                                  width: 1.5,
-                                                ),
-                                              ),
-                                              child: Text(
-                                                timerProvider
-                                                    .currentDisplayMessage!,
-                                                style: GoogleFonts.doHyeon(
-                                                  fontSize: (baseUnit * 4.5)
-                                                      .clamp(16.0, 24.0),
-                                                  color: Colors.white,
-                                                  height: 1.3,
-                                                ),
-                                                textAlign: TextAlign.center,
-                                              ),
-                                            ),
-                                          ),
-                                        // 정리운동 건너뛰기 버튼
-                                        if (intervalType ==
-                                                IntervalType.cooldown &&
-                                            state == TimerState.running)
-                                          Padding(
-                                            padding: EdgeInsets.only(
-                                              top: spacingLarge,
-                                            ),
-                                            child: GestureDetector(
-                                              onTap: () =>
-                                                  timerProvider.finishWorkout(),
-                                              child: Container(
-                                                padding: EdgeInsets.symmetric(
-                                                  horizontal: spacingLarge,
-                                                  vertical: spacingSmall,
-                                                ),
-                                                decoration: BoxDecoration(
-                                                  gradient: LinearGradient(
-                                                    colors: [
-                                                      AppColors.primaryRed,
-                                                      AppColors.primaryRedDark,
-                                                    ],
-                                                  ),
-                                                  borderRadius:
-                                                      BorderRadius.circular(25),
-                                                  boxShadow: [
-                                                    BoxShadow(
-                                                      color: AppColors
-                                                          .primaryRed
-                                                          .withValues(alpha: 0.4),
-                                                      blurRadius: 15,
-                                                      offset: const Offset(
-                                                        0,
-                                                        5,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                                child: Row(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Icon(
-                                                      Icons
-                                                          .check_circle_rounded,
-                                                      color: Colors.white,
-                                                      size: (baseUnit * 5)
-                                                          .clamp(20.0, 28.0),
-                                                    ),
-                                                    SizedBox(
-                                                      width: spacingSmall,
-                                                    ),
-                                                    Text(
-                                                      '운동 완료',
-                                                      style: TextStyle(
-                                                        fontSize: (baseUnit * 4)
-                                                            .clamp(14.0, 20.0),
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                        color: Colors.white,
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                            ),
-                          ),
-                        ),
-
-                        // 완료 메시지
-                        if (state == TimerState.finished)
-                          _buildCompletionCard(context, timerProvider),
-
-                        // 컨트롤 버튼
-                        _buildControlButtons(timerProvider, state),
-
-                        SizedBox(height: bottomPadding),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
@@ -1054,7 +1143,7 @@ class _TimerScreenState extends State<TimerScreen>
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           GestureDetector(
-            onTap: () => Navigator.pop(context),
+            onTap: _handleExit,
             child: Container(
               padding: EdgeInsets.all(closeButtonPadding),
               decoration: BoxDecoration(

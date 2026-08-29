@@ -132,6 +132,8 @@ class TimerProvider with ChangeNotifier {
   /// 멘트 표시 후 자동 제거 예약 (5초 후)
   void _scheduleMessageClear() {
     Future.delayed(const Duration(seconds: 5), () {
+      // Future.delayed 는 취소할 수 없다. 그 사이 정지/이탈했으면 무시한다.
+      if (_state != TimerState.running) return;
       if (_soundService.currentDisplayMessage != null) {
         _soundService.clearDisplayMessage();
         notifyListeners();
@@ -220,6 +222,10 @@ class TimerProvider with ChangeNotifier {
     List<String>? exercises,
     bool? shuffleExercises,
   }) {
+    // 새 설정을 주입한다는 건 이전 세션이 끝났다는 뜻이다. 살아 있는 Timer 를
+    // 두고 startTimer 를 다시 타면(_state 가 ready 로 덮여 running 가드를 통과한다)
+    // 이전 Timer 가 참조를 잃은 채 계속 돌아 카운트다운이 2배로 빨라진다.
+    _timer?.cancel();
     _workTime = workTime ?? _workTime;
     _restTime = restTime ?? _restTime;
     _sets = sets ?? _sets;
@@ -499,6 +505,10 @@ class TimerProvider with ChangeNotifier {
     startTimer();
   }
 
+  /// 화면 이탈 등으로 세션을 끝낼 때. 타이머·사운드·상태를 모두 정리한다.
+  /// 여러 번 불려도 안전하다(dispose 안전망과 버튼 경로가 중복 호출할 수 있다).
+  void stopAndReset() => resetTimer();
+
   void resetTimer() {
     _timer?.cancel();
     _soundService.stop(); // TTS 중지
@@ -556,6 +566,8 @@ class TimerProvider with ChangeNotifier {
           // 세트 후반부에 음성 응원 추가
           if (_currentSet > _sets ~/ 2) {
             Future.delayed(const Duration(milliseconds: 1500), () {
+              // 이 1.5초 사이에 화면을 나갔으면 소리가 나면 안 된다.
+              if (_state != TimerState.running) return;
               _soundService.playWorkVoiceEncouragement();
             });
           }
