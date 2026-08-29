@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:video_player/video_player.dart';
 import '../models/workout.dart';
+import '../models/tabata_preset.dart';
 import '../models/exercise.dart';
 import '../providers/timer_provider.dart';
 import '../providers/settings_provider.dart';
@@ -18,6 +19,13 @@ class WorkoutDetailScreen extends StatefulWidget {
 }
 
 class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
+  /// 사용자가 조절한 값. null 이면 프로그램 난이도 기본값을 쓴다.
+  /// 화면 State 에만 두고 저장하지 않는다 — "이 프로그램 기본값 vs 저장된 값"
+  /// 우선순위를 설계해야 해서, 필요하다는 피드백이 실제로 오면 그때 넣는다.
+  TabataPreset? _customPreset;
+
+  TabataPreset get _effectivePreset => _customPreset ?? widget.workout.preset;
+
   void _openFullScreenVideo(String exerciseName) {
     final videoPath = ExerciseAssets.getVideoPathByName(exerciseName);
     if (videoPath.isEmpty) return;
@@ -243,7 +251,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   }
 
   Widget _buildInfoCard(bool isDark) {
-    final preset = widget.workout.preset;
+    final preset = _effectivePreset;
     final workTime = preset.workTime;
     final restTime = preset.restTime;
     final sets = preset.sets;
@@ -305,8 +313,204 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
               _buildInfoItem(Icons.pause_circle, '${restTime}초', '휴식', isDark),
             ],
           ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            onPressed: () => _showTimerSheet(isDark),
+            icon: Icon(
+              Icons.tune_rounded,
+              size: 18,
+              color: _customPreset == null
+                  ? AppColors.textMuted
+                  : AppColors.primaryRed,
+            ),
+            label: Text(
+              _customPreset == null ? '타이머 조절' : '타이머 조절됨 · 되돌리기',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: _customPreset == null
+                    ? AppColors.textMuted
+                    : AppColors.primaryRed,
+              ),
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// −/+ 스테퍼 한 줄. 5초 같은 이산값은 Slider 로 정확히 못 맞춘다.
+  Widget _buildStepperRow({
+    required String label,
+    required int value,
+    required String unit,
+    required int min,
+    required int max,
+    required int step,
+    required bool isDark,
+    required ValueChanged<int> onChanged,
+  }) {
+    final textColor = isDark ? Colors.white : Colors.black87;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed:
+                value > min ? () => onChanged(value - step) : null,
+            icon: const Icon(Icons.remove_circle_outline),
+            color: AppColors.primaryRed,
+          ),
+          SizedBox(
+            width: 64,
+            child: Text(
+              '$value$unit',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w800,
+                color: textColor,
+              ),
+            ),
+          ),
+          IconButton(
+            onPressed:
+                value < max ? () => onChanged(value + step) : null,
+            icon: const Icon(Icons.add_circle_outline),
+            color: AppColors.primaryRed,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showTimerSheet(bool isDark) {
+    // 시트 안에서만 쓰는 임시값. [적용] 을 눌러야 _customPreset 에 반영된다.
+    var draft = _effectivePreset;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: isDark ? AppColors.cardDark : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.textMuted,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      '타이머 조절',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: isDark ? Colors.white : Colors.black87,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    // 운동 하한 15초: 그 아래면 12초 안내와 자세 팁 조건에
+                    // 걸려 운동 구간이 조용해진다.
+                    _buildStepperRow(
+                      label: '운동 시간',
+                      value: draft.workTime,
+                      unit: '초',
+                      min: 15,
+                      max: 60,
+                      step: 5,
+                      isDark: isDark,
+                      onChanged: (v) => setSheetState(
+                          () => draft = draft.copyWith(workTime: v)),
+                    ),
+                    _buildStepperRow(
+                      label: '휴식 시간',
+                      value: draft.restTime,
+                      unit: '초',
+                      min: 5,
+                      max: 60,
+                      step: 5,
+                      isDark: isDark,
+                      onChanged: (v) => setSheetState(
+                          () => draft = draft.copyWith(restTime: v)),
+                    ),
+                    _buildStepperRow(
+                      label: '세트 수',
+                      value: draft.sets,
+                      unit: '세트',
+                      min: 4,
+                      max: 16,
+                      step: 1,
+                      isDark: isDark,
+                      onChanged: (v) =>
+                          setSheetState(() => draft = draft.copyWith(sets: v)),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      '총 ${draft.totalSeconds ~/ 60}분 ${draft.totalSeconds % 60}초',
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.primaryRed,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton(
+                            onPressed: () {
+                              setState(() => _customPreset = null);
+                              Navigator.pop(sheetContext);
+                            },
+                            child: const Text('기본값으로'),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: ElevatedButton(
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppColors.primaryRed,
+                              foregroundColor: Colors.white,
+                            ),
+                            onPressed: () {
+                              setState(() => _customPreset = draft);
+                              Navigator.pop(sheetContext);
+                            },
+                            child: const Text('적용'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
     );
   }
 
@@ -731,7 +935,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
   void _startWorkout(BuildContext context) {
     final timerProvider = Provider.of<TimerProvider>(context, listen: false);
 
-    final preset = widget.workout.preset;
+    final preset = _effectivePreset;
 
     // 운동 프로그램의 운동 목록 가져오기
     final exercises = widget.workout.instructions;
