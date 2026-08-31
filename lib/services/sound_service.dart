@@ -235,6 +235,21 @@ class TTSStrings {
   }
 }
 
+/// 음성 채널. 역할이 다른 음성이 서로를 자르지 않도록 분리한다.
+enum _Channel {
+  /// 구간 전환 안내 (준비/시작/휴식/정리운동/완료/10초) + 이어지는 운동명
+  announce,
+
+  /// 화면에 함께 표시되는 자세·호흡 팁
+  tip,
+
+  /// 강도 지시와 격려
+  cheer,
+
+  /// 5-4-3-2-1
+  countdown,
+}
+
 /// 타이머 사운드 서비스 (TTS + 시스템 사운드 + 햅틱)
 /// 우선순위 기반으로 중요 멘트가 끊기지 않도록 관리
 class SoundService {
@@ -243,11 +258,17 @@ class SoundService {
   SoundService._internal();
 
   final FlutterTts _tts = FlutterTts();
-  final AudioPlayer _player = AudioPlayer();
+  /// 음성 채널. 채널이 다르면 서로 자르지 않고 겹쳐 재생된다.
+  /// 같은 채널 안에서는 나중 것이 이전 것을 대체한다(순차 조합에 필요).
+  ///
+  /// 하나의 플레이어를 공유하던 시절에는 우선순위가 낮은 쪽이 통째로 막혔다.
+  /// 예: 휴식 진입 음성이 최장 4.72초라 t=8 의 휴식 팁이 아예 안 들렸다.
+  final Map<_Channel, AudioPlayer> _players = {
+    for (final c in _Channel.values) c: AudioPlayer(),
+  };
 
-  /// 카운트다운 전용. _player 를 공유하면 재생 중인 팁 클립을 잘라먹는다.
-  /// 별도 플레이어라 숫자와 안내가 겹쳐 들린다(의도된 동작).
-  final AudioPlayer _countdownPlayer = AudioPlayer();
+  AudioPlayer get _player => _players[_Channel.announce]!;
+  AudioPlayer get _countdownPlayer => _players[_Channel.countdown]!;
 
   bool _isInitialized = false;
   bool _isMuted = false;
@@ -379,14 +400,19 @@ class SoundService {
   /// 우선순위 체크 - 현재 재생 중인 음성보다 우선순위가 높은지 확인
   bool _canSpeak(TTSPriority priority) {
     if (_isMuted) return false;
+    // 한국어는 역할별 채널로 재생돼 서로 자르지 않는다. 우선순위로 막으면
+    // 낮은 쪽이 통째로 사라진다(휴식 진입 4.72초에 t=8 팁이 묻히던 문제).
+    if (_useClips) return true;
     if (!_isSpeaking) return true;
 
-    // 현재 재생 중인 음성보다 우선순위가 높으면 중단하고 재생
+    // 영어는 TTS 단일 채널이라 우선순위가 여전히 필요하다
     return priority.index > _currentPriority.index;
   }
 
   /// 현재 음성 중단 (더 높은 우선순위 음성을 위해)
   Future<void> _stopIfNeeded(TTSPriority newPriority) async {
+    // 한국어(클립)는 채널이 분리돼 있어 남의 재생을 끊지 않는다.
+    if (_useClips) return;
     if (_isSpeaking && newPriority.index > _currentPriority.index) {
       await _tts.stop();
       _stopClip();
@@ -410,20 +436,27 @@ class SoundService {
 
   void _stopClip() {
     _clipGeneration++;
-    _player.stop();
+    for (final p in _players.values) {
+      p.stop();
+    }
   }
 
   /// 클립을 끝까지 재생한다. 재생 도중 다른 클립에 선점됐으면 false —
   /// 호출자는 뒷처리(상태 리셋, 이어지는 TTS)를 건너뛰어야 한다.
-  Future<bool> _playClip(String name, {double volume = 1.0}) async {
+  Future<bool> _playClip(
+    String name, {
+    double volume = 1.0,
+    _Channel channel = _Channel.announce,
+  }) async {
+    final player = _players[channel]!;
     final gen = ++_clipGeneration;
     try {
       // play() 이후에 구독하면 짧은 클립의 완료 이벤트를 놓칠 수 있어 먼저 잡아둔다.
       // then<void> 로 감싸는 이유: onPlayerComplete 는 Future<AudioEvent> 라
       // 아래 timeout 의 onTimeout 콜백 반환 타입과 맞지 않아 런타임에 터진다.
-      final done = _player.onPlayerComplete.first.then<void>((_) {});
-      await _player.setVolume(volume);
-      await _player.play(AssetSource('sounds/$name.mp3'));
+      final done = player.onPlayerComplete.first.then<void>((_) {});
+      await player.setVolume(volume);
+      await player.play(AssetSource('sounds/$name.mp3'));
       // ponytail: 완료 이벤트 유실 대비 타임아웃. 최장 클립이 3.6초라 5초면 충분
       await done.timeout(const Duration(seconds: 5), onTimeout: () {});
       return gen == _clipGeneration;
@@ -525,7 +558,10 @@ class SoundService {
     final clipIndex = (_workVoiceIndex - 1 + messages.length) % messages.length;
     if (_useClips && clipIndex < 8) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
-      if (await _playClip('cheer_work_$n', volume: 0.9)) _resetSpeakingState();
+      if (await _playClip('cheer_work_$n',
+          volume: 0.9, channel: _Channel.cheer)) {
+        _resetSpeakingState();
+      }
       return;
     }
 
@@ -563,7 +599,8 @@ class SoundService {
 
     if (_useClips && index < (_tipClipCounts[clipPrefix] ?? 0)) {
       final n = (index + 1).toString().padLeft(2, '0');
-      if (await _playClip('${clipPrefix}_$n', volume: 0.85)) {
+      if (await _playClip('${clipPrefix}_$n',
+          volume: 0.85, channel: _Channel.tip)) {
         _resetSpeakingState();
       }
       return;
@@ -603,7 +640,10 @@ class SoundService {
     final clipIndex = (_finalPushIndex - 1 + messages.length) % messages.length;
     if (_useClips && clipIndex < 4) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
-      if (await _playClip('cheer_final_$n', volume: 0.9)) _resetSpeakingState();
+      if (await _playClip('cheer_final_$n',
+          volume: 0.9, channel: _Channel.cheer)) {
+        _resetSpeakingState();
+      }
       return;
     }
 
@@ -770,7 +810,10 @@ class SoundService {
     final clipIndex = (_cooldownVoiceIndex - 1 + messages.length) % messages.length;
     if (_useClips && clipIndex < 8) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
-      if (await _playClip('cheer_cooldown_$n', volume: 0.9)) _resetSpeakingState();
+      if (await _playClip('cheer_cooldown_$n',
+          volume: 0.9, channel: _Channel.cheer)) {
+        _resetSpeakingState();
+      }
       return;
     }
 
@@ -961,7 +1004,9 @@ class SoundService {
 
   void dispose() {
     _tts.stop();
-    _player.dispose();
+    for (final player in _players.values) {
+      player.dispose();
+    }
     _isSpeaking = false;
     _currentPriority = TTSPriority.low;
   }
