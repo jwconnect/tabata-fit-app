@@ -343,6 +343,9 @@ private_lane :altool_upload do |options|
 end
 
 # ── spaceship으로 심사 자동 제출 ──
+# pubspec 버전의 App Store 버전 항목을 (없으면) 만들고, 같은 빌드 번호의 처리 완료된
+# 빌드를 붙이고, 업데이트 노트를 채운 뒤 심사에 제출한다.
+# 업데이트 노트: fastlane/whats_new.txt (없으면 기본 문구).
 private_lane :spaceship_submit_for_review do |options|
   api_key = options[:api_key]
   app_identifier = options[:app_identifier]
@@ -354,21 +357,53 @@ private_lane :spaceship_submit_for_review do |options|
     filepath: api_key[:key_filepath]
   )
 
+  full = File.read(File.expand_path('../pubspec.yaml', __dir__))[/^version:\s*(\S+)/, 1]
+  version_string, build_number = full.split('+')
+
   app = Spaceship::ConnectAPI::App.find(app_identifier)
   UI.user_error!("❌ 앱을 찾을 수 없음: #{app_identifier}") unless app
 
-  version = app.get_latest_app_store_version
-  UI.user_error!("❌ 최신 버전을 찾을 수 없음") unless version
+  # 1) 버전 항목 (없으면 생성, 다르면 번호 변경)
+  app.ensure_version!(version_string, platform: Spaceship::ConnectAPI::Platform::IOS)
+  version = app.get_edit_app_store_version(platform: Spaceship::ConnectAPI::Platform::IOS)
+  version.update(attributes: { releaseType: env_optional('IOS_RELEASE_TYPE', 'AFTER_APPROVAL') })
 
-  unless version.can_be_submitted?
-    UI.important("⚠️  심사 제출 전 필수 항목 누락:")
-    missing = []
-    missing << "스크린샷" if version.screenshot_sets.nil? || version.screenshot_sets.empty?
-    missing << "버전 정보" if version.version_string.nil?
-    UI.important("   - #{missing.join(', ')}")
-    UI.user_error!("App Store Connect에서 수동으로 보완 후 재시도하세요.")
+  # 2) 빌드: 업로드 직후엔 처리 중이라 VALID 가 될 때까지 기다린다(최대 40분).
+  build = nil
+  80.times do
+    build = Spaceship::ConnectAPI::Build.all(app_id: app.id, version: version_string,
+                                             build_number: build_number).first
+    break if build && build.processing_state == 'VALID'
+    UI.message("⏳ 빌드 #{version_string}(#{build_number}) 처리 대기: #{build&.processing_state || '없음'}")
+    sleep(30)
+  end
+  UI.user_error!("❌ 처리 완료된 빌드 없음: #{version_string}(#{build_number})") unless build&.processing_state == 'VALID'
+  version.select_build(build_id: build.id)
+
+  # 3) 업데이트 노트 (모든 언어)
+  notes_path = File.join(__dir__, 'whats_new.txt')
+  notes = File.exist?(notes_path) ? File.read(notes_path).strip : '버그 수정 및 사용성 개선'
+  version.get_app_store_version_localizations.each do |loc|
+    loc.update(attributes: { whatsNew: notes })
   end
 
-  version.submit_for_review
-  UI.success("✅ 심사 자동 제출 완료")
+  # 4) 제출 (이전에 만들다 만 제출 건이 있으면 재사용)
+  submission = app.get_in_progress_review_submission(platform: Spaceship::ConnectAPI::Platform::IOS) ||
+               app.get_ready_review_submission(platform: Spaceship::ConnectAPI::Platform::IOS) ||
+               app.create_review_submission(platform: Spaceship::ConnectAPI::Platform::IOS)
+  unless submission.items.to_a.any? { |i| i.app_store_version&.id == version.id }
+    submission.add_app_store_version_to_review_items(app_store_version_id: version.id)
+  end
+  submission.submit_for_review
+  UI.success("✅ #{version_string}(#{build_number}) 심사 제출 완료")
+end
+
+platform :ios do
+  desc "이미 업로드된 빌드를 심사에 제출 (pubspec 버전 기준)"
+  lane :submit_review do
+    spaceship_submit_for_review(
+      api_key: app_store_api_key,
+      app_identifier: ios_project[:app_identifier]
+    )
+  end
 end
