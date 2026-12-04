@@ -300,7 +300,9 @@ end
 private_lane :flutter_build_ios do |options|
   release = options[:release] || false
   ENV["PATH"] = "/opt/homebrew/bin:#{ENV["PATH"]}"
-  cmd = "cd .. && flutter build ios"
+  # Homebrew fastlane 이 심는 GEM_HOME/GEM_PATH 가 새면 Homebrew pod 이
+  # "CocoaPods is installed but broken" 으로 죽는다. 이 빌드에서만 뺀다.
+  cmd = "cd .. && env -u GEM_HOME -u GEM_PATH flutter build ios"
   cmd += " --release" if release
   cmd += " --no-codesign"
   Bundler.with_unbundled_env do
