@@ -82,7 +82,9 @@ class AdService {
     required void Function(Ad) onAdLoaded,
     required void Function(Ad, LoadAdError) onAdFailedToLoad,
   }) async {
-    final size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+    // google_mobile_ads 9 에서 getCurrentOrientationAnchoredAdaptiveBannerAdSize
+    // 가 deprecated 됐다. 시그니처는 같고, 새 쪽은 방향에 따라 높이가 바뀌지 않는다.
+    final size = await AdSize.getLargeAnchoredAdaptiveBannerAdSize(
       width.truncate(),
     );
 

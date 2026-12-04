@@ -13,10 +13,8 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
+class _MainScreenState extends State<MainScreen> {
   int _currentIndex = 0;
-  late PageController _pageController;
-  late List<AnimationController> _animControllers;
 
   final List<Widget> _screens = const [
     HomeScreen(),
@@ -28,14 +26,6 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _pageController = PageController();
-    _animControllers = List.generate(
-      4,
-      (index) =>
-          AnimationController(vsync: this, duration: AppAnimations.normal),
-    );
-    _animControllers[0].forward();
-
     // 시스템 UI 스타일 설정
     SystemChrome.setSystemUIOverlayStyle(
       const SystemUiOverlayStyle(
@@ -47,20 +37,9 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
     );
   }
 
-  @override
-  void dispose() {
-    _pageController.dispose();
-    for (var controller in _animControllers) {
-      controller.dispose();
-    }
-    super.dispose();
-  }
-
   void _onTabTapped(int index) {
     if (_currentIndex != index) {
       HapticFeedback.lightImpact();
-      _animControllers[_currentIndex].reverse();
-      _animControllers[index].forward();
       setState(() {
         _currentIndex = index;
       });
@@ -78,42 +57,43 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   }
 
   Widget _buildPremiumBottomNav() {
-    return Container(
-      margin: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: AppColors.cardDark,
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: AppColors.glassBorder),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.4),
-            blurRadius: 30,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: SafeArea(
-        top: false,
+    // SafeArea 를 바깥에 둬야 홈 인디케이터 여백이 카드 안쪽에 중복으로 들어가지 않는다.
+    return SafeArea(
+      top: false,
+      minimum: const EdgeInsets.only(bottom: 8),
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        decoration: BoxDecoration(
+          color: AppColors.cardDark,
+          borderRadius: BorderRadius.circular(24),
+          border: Border.all(color: AppColors.glassBorder),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.4),
+              blurRadius: 30,
+              offset: const Offset(0, 10),
+            ),
+          ],
+        ),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _buildNavItem(
-                icon: Icons.home_rounded,
+                icon: Icons.home_outlined,
                 activeIcon: Icons.home_rounded,
                 label: '홈',
                 index: 0,
               ),
               _buildNavItem(
-                icon: Icons.fitness_center_outlined,
-                activeIcon: Icons.fitness_center_rounded,
+                icon: Icons.directions_run_outlined,
+                activeIcon: Icons.directions_run_rounded,
                 label: '운동',
                 index: 1,
               ),
               _buildNavItem(
-                icon: Icons.insights_outlined,
-                activeIcon: Icons.insights_rounded,
+                icon: Icons.bar_chart_outlined,
+                activeIcon: Icons.bar_chart_rounded,
                 label: '통계',
                 index: 2,
               ),
@@ -138,70 +118,65 @@ class _MainScreenState extends State<MainScreen> with TickerProviderStateMixin {
   }) {
     final isSelected = _currentIndex == index;
 
-    return GestureDetector(
-      onTap: () => _onTabTapped(index),
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedBuilder(
-        animation: _animControllers[index],
-        builder: (context, child) {
-          return AnimatedContainer(
-            duration: AppAnimations.fast,
-            padding: EdgeInsets.symmetric(
-              horizontal: isSelected ? 20 : 16,
-              vertical: 10,
-            ),
-            decoration: BoxDecoration(
-              color: isSelected
-                  ? AppColors.primaryRed.withValues(alpha: 0.15)
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
+    // 칸 너비를 고정(Expanded)해서 선택이 바뀌어도 다른 탭이 밀리지 않게 한다.
+    return Expanded(
+      child: Semantics(
+        button: true,
+        selected: isSelected,
+        label: label,
+        excludeSemantics: true,
+        child: GestureDetector(
+          onTap: () => _onTabTapped(index),
+          behavior: HitTestBehavior.opaque,
+          child: SizedBox(
+            height: 56,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                TweenAnimationBuilder<double>(
-                  tween: Tween(begin: 0.0, end: isSelected ? 1.0 : 0.0),
+                AnimatedContainer(
                   duration: AppAnimations.normal,
                   curve: Curves.easeOutCubic,
-                  builder: (context, value, child) {
-                    return Transform.scale(
-                      scale: 1.0 + (value * 0.1),
-                      child: Icon(
-                        isSelected ? activeIcon : icon,
-                        size: 24,
-                        color: Color.lerp(
-                          AppColors.textMuted,
-                          AppColors.primaryRed,
-                          value,
-                        ),
-                      ),
-                    );
-                  },
+                  width: isSelected ? 56 : 40,
+                  height: 32,
+                  decoration: BoxDecoration(
+                    color: isSelected
+                        ? AppColors.primaryRed.withValues(alpha: 0.18)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  // key 가 바뀌면 TweenAnimationBuilder 가 새로 시작돼 선택될 때마다 튄다.
+                  child: TweenAnimationBuilder<double>(
+                    key: ValueKey(isSelected),
+                    tween: Tween(begin: isSelected ? 0.6 : 1, end: 1),
+                    duration: const Duration(milliseconds: 650),
+                    curve: Curves.elasticOut,
+                    builder: (_, scale, child) =>
+                        Transform.scale(scale: scale, child: child),
+                    child: Icon(
+                      isSelected ? activeIcon : icon,
+                      size: 24,
+                      color: isSelected
+                          ? AppColors.primaryRed
+                          : AppColors.textMuted,
+                    ),
+                  ),
                 ),
-                // 라벨 애니메이션
-                AnimatedSize(
-                  duration: AppAnimations.normal,
-                  curve: Curves.easeOutCubic,
-                  child: isSelected
-                      ? Row(
-                          children: [
-                            const SizedBox(width: 8),
-                            Text(
-                              label,
-                              style: const TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.primaryRed,
-                              ),
-                            ),
-                          ],
-                        )
-                      : const SizedBox.shrink(),
+                const SizedBox(height: 4),
+                AnimatedDefaultTextStyle(
+                  duration: AppAnimations.fast,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                    color: isSelected
+                        ? AppColors.primaryRed
+                        : AppColors.textMuted,
+                  ),
+                  child: Text(label),
                 ),
               ],
             ),
-          );
-        },
+          ),
+        ),
       ),
     );
   }

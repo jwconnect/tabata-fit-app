@@ -210,7 +210,8 @@ class ExerciseAssets {
   }
 
   /// UI 배경 이미지 경로
-  static const String statisticsBackground = 'assets/images/ui/bg_statistics.png';
+  static const String statisticsBackground =
+      'assets/images/ui/bg_statistics.png';
 
   /// 탭바 아이콘 경로
   static const Map<String, String> tabIcons = {
@@ -296,19 +297,6 @@ class ExerciseAssets {
     return _exerciseNameToVideo[exerciseName] ?? '';
   }
 
-  /// 난이도 배지 이미지 경로 (GIF 애니메이션)
-  static const String _badgeBasePath = 'assets/images/badge/';
-  static const Map<String, String> _difficultyBadges = {
-    'BEGINNER': '${_badgeBasePath}badge_beginner.gif',
-    'INTERMEDIATE': '${_badgeBasePath}badge_intermediate.gif',
-    'ADVANCED': '${_badgeBasePath}badge_advanced.gif',
-  };
-
-  /// 난이도에 해당하는 배지 이미지 경로 가져오기
-  static String getDifficultyBadgePath(String difficulty) {
-    return _difficultyBadges[difficulty] ?? '';
-  }
-
   /// 운동 이름(한글) → 팁 매핑
   static const Map<String, String> _exerciseTips = {
     // 초보자 운동
@@ -347,4 +335,40 @@ class ExerciseAssets {
   static String? getTipByName(String exerciseName) {
     return _exerciseTips[exerciseName];
   }
+
+  /// 운동 강도 1(가벼움) ~ 5(가장 힘듦). 재생 순서를 쉬운 것 → 힘든 것으로
+  /// 배치하는 데 쓴다 (TimerProvider._buildPlayOrder).
+  ///
+  /// 기술 난이도가 아니라 20초 동안 전력으로 했을 때의 체감 부하 기준이다.
+  /// 위의 초보자/중급자/고급자 분류와 다르다 — 크런치는 "중급자" 동작이지만
+  /// 숨이 차지 않아 강도는 낮다.
+  // ponytail: 체감으로 잡은 수작업 값이다. "이게 왜 끝에 나오냐"는 피드백이
+  // 오면 여기 숫자만 고치면 된다.
+  static const Map<String, int> _exerciseIntensity = {
+    '제자리 걷기': 1,
+    '벽 푸시업': 1,
+    '카프레이즈': 1,
+    '글루트 브릿지': 2,
+    '크런치': 2,
+    '무릎 올리기': 2,
+    '러시안 트위스트': 2,
+    '스쿼트': 3,
+    '런지': 3,
+    '플랭크': 3,
+    '레그레이즈': 3,
+    '점핑잭': 3,
+    '푸시업': 4,
+    '하이니': 4,
+    '플랭크 잭': 4,
+    '마운틴 클라이머': 4,
+    '점프 스쿼트': 4,
+    '점프 런지': 5,
+    '다이아몬드 푸시업': 5,
+    '버피': 5,
+    '터크 점프': 5,
+  };
+
+  /// 운동 강도. 모르는 이름이면 null (호출부가 기본값을 정한다).
+  static int? intensityOf(String exerciseName) =>
+      _exerciseIntensity[exerciseName];
 }

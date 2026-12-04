@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
 import '../services/sound_service.dart';
+import '../models/exercise.dart';
 import '../models/tabata_preset.dart';
 
 enum TimerState { initial, ready, running, paused, finished }
@@ -296,27 +297,59 @@ class TimerProvider with ChangeNotifier {
   /// 재생 순서를 확정한다. 사이클(운동 목록 한 바퀴) 단위로 섞어서
   /// 부하가 한쪽으로 쏠리지 않게 한다 — 순수 랜덤이면 같은 운동이 3연속
   /// 나올 수 있다. 셔플을 끄면 기존과 같은 1,2,3,4,1,2... 순환이 된다.
+  /// 재생 순서를 만든다. 쉬운 운동을 앞에, 힘든 운동을 막판에 둔다 —
+  /// 마지막 세트 뒤에는 정리운동이 있으니 가장 힘든 건 끝에 몰아도 된다.
+  ///
+  /// 바뀌는 건 순서뿐이다. 세트 수·운동/휴식 시간은 손대지 않으므로 타바타
+  /// 구성은 그대로다. 셔플은 강도가 같은 운동끼리의 순서만 섞는다.
+  ///
+  /// 세트가 운동 수보다 많으면(예: 10종 18세트) 남는 세트를 맨 앞에 가장 쉬운
+  /// 운동들로 붙이고, 그 뒤에 쉬운→힘든 한 바퀴를 필요한 만큼 반복한다.
+  /// 남는 걸 뒤에 붙이면 막판이 쉬운 운동으로 끝나 버린다.
   void _buildPlayOrder() {
     _playOrder = [];
-    if (_baseExercises.isEmpty) return;
+    final n = _baseExercises.length;
+    if (n == 0) return;
 
-    String? previousLast;
+    // 한 바퀴: (셔플된) 목록을 강도 오름차순으로 안정 정렬.
+    // List.sort 는 안정 정렬이 아니라 원래 위치를 함께 비교한다.
+    List<String> ramp() {
+      final c = List<String>.from(_baseExercises);
+      if (_shuffleExercises) c.shuffle(_random);
+      final indexed = c.indexed.toList()
+        ..sort((a, b) {
+          final d = _intensity(a.$2) - _intensity(b.$2);
+          return d != 0 ? d : a.$1 - b.$1;
+        });
+      return [for (final e in indexed) e.$2];
+    }
+
+    // 세트를 운동 수 이하로 줄인 경우(상세 화면 타이머 조절): 고른 뒤 정렬.
+    // 셔플이면 매번 다른 조합이, 아니면 앞에서부터 고른다 — 예전 동작과 같다.
+    if (_sets <= n) {
+      final c = List<String>.from(_baseExercises);
+      if (_shuffleExercises) c.shuffle(_random);
+      final picked = c.take(_sets).toSet();
+      _playOrder = ramp().where(picked.contains).toList();
+      return;
+    }
+
+    final warmUp = _sets % n;
+    if (warmUp > 0) _playOrder.addAll(ramp().take(warmUp));
     while (_playOrder.length < _sets) {
-      final cycle = List<String>.from(_baseExercises);
-      if (_shuffleExercises) {
-        cycle.shuffle(_random);
-        // 사이클 경계에서 같은 운동이 연달아 나오지 않게
-        if (cycle.length > 1 && cycle.first == previousLast) {
-          final t = cycle[0];
-          cycle[0] = cycle[1];
-          cycle[1] = t;
-        }
+      final cycle = ramp();
+      // 바퀴 경계에서 같은 운동이 연달아 나오지 않게
+      if (cycle.length > 1 && cycle.first == _playOrder.lastOrNull) {
+        final t = cycle[0];
+        cycle[0] = cycle[1];
+        cycle[1] = t;
       }
-      previousLast = cycle.last;
       _playOrder.addAll(cycle);
     }
-    _playOrder = _playOrder.take(_sets).toList();
   }
+
+  // 모르는 운동(테스트용 이름, 신규 동작)은 중간 강도로 본다.
+  static int _intensity(String name) => ExerciseAssets.intensityOf(name) ?? 3;
 
   void _playTickSound() {
     // 전환 1초 전에 운동 시작 안내를 미리 재생 — 실제 운동 시작 시점에

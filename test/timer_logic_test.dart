@@ -235,7 +235,10 @@ void main() {
 
       p.restartWorkout();
       expect(p.workoutName, '테스트 프로그램');
-      expect(p.currentExerciseName, '버피');
+      expect(p.exercises, const ['버피', '스쿼트']);
+      // 첫 운동은 강도순 배치가 정한다(쉬운 스쿼트가 먼저). 여기서는 순서가
+      // 아니라 "재시작 후에도 재생 순서의 첫 운동을 가리킨다"만 본다.
+      expect(p.currentExerciseName, p.playOrder.first);
       expect(p.currentSet, 0);
       p.pauseTimer();
     });

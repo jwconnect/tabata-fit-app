@@ -5,6 +5,7 @@ import '../providers/workout_provider.dart';
 import '../models/workout.dart';
 import '../models/exercise.dart';
 import '../utils/app_theme.dart';
+import '../widgets/difficulty_badge.dart';
 import 'workout_detail_screen.dart';
 import '../models/tabata_preset.dart';
 
@@ -97,7 +98,12 @@ class _WorkoutScreenState extends State<WorkoutScreen>
             physics: const BouncingScrollPhysics(),
             child: Row(
               children: [
-                _buildFilterChip('전체', 'ALL', provider),
+                _buildFilterChip(
+                  '전체',
+                  'ALL',
+                  provider,
+                  icon: Icons.apps_rounded,
+                ),
                 const SizedBox(width: 10),
                 _buildFilterChip(
                   '초보자',
@@ -119,6 +125,36 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                   provider,
                   color: AppColors.advancedRed,
                 ),
+                // 상황 축. 난이도와 같은 값 하나를 공유하므로 칩만 늘리면 된다.
+                // (WorkoutProvider.workouts 가 난이도 또는 태그로 매칭한다)
+                const SizedBox(width: 10),
+                _buildFilterChip(
+                  '무점프',
+                  '무점프',
+                  provider,
+                  icon: Icons.do_not_step_rounded,
+                ),
+                const SizedBox(width: 10),
+                _buildFilterChip(
+                  '매트없이',
+                  '매트없이',
+                  provider,
+                  icon: Icons.layers_clear_rounded,
+                ),
+                const SizedBox(width: 10),
+                _buildFilterChip(
+                  '5분',
+                  '5분',
+                  provider,
+                  icon: Icons.timer_rounded,
+                ),
+                const SizedBox(width: 10),
+                _buildFilterChip(
+                  '10분',
+                  '10분',
+                  provider,
+                  icon: Icons.timer_rounded,
+                ),
               ],
             ),
           ),
@@ -132,6 +168,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     String value,
     WorkoutProvider provider, {
     Color? color,
+    IconData? icon,
   }) {
     final isSelected = provider.selectedDifficulty == value;
     final chipColor = color ?? AppColors.primaryRed;
@@ -147,7 +184,9 @@ class _WorkoutScreenState extends State<WorkoutScreen>
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         decoration: BoxDecoration(
           gradient: isSelected
-              ? LinearGradient(colors: [chipColor, chipColor.withValues(alpha:0.8)])
+              ? LinearGradient(
+                  colors: [chipColor, chipColor.withValues(alpha: 0.8)],
+                )
               : null,
           color: isSelected ? null : AppColors.cardDark,
           borderRadius: BorderRadius.circular(30),
@@ -157,7 +196,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
           boxShadow: isSelected
               ? [
                   BoxShadow(
-                    color: chipColor.withValues(alpha:0.4),
+                    color: chipColor.withValues(alpha: 0.4),
                     blurRadius: 12,
                     offset: const Offset(0, 4),
                   ),
@@ -167,16 +206,22 @@ class _WorkoutScreenState extends State<WorkoutScreen>
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (value != 'ALL') ...[
-              Container(
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: isSelected ? Colors.white : chipColor,
-                  shape: BoxShape.circle,
-                ),
+            if (difficultyInfo(value).level > 0) ...[
+              IntensityBars(
+                level: difficultyInfo(value).level,
+                color: isSelected ? Colors.white : chipColor,
+                offColor: isSelected
+                    ? Colors.white.withValues(alpha: 0.35)
+                    : null,
               ),
               const SizedBox(width: 8),
+            ] else if (icon != null) ...[
+              Icon(
+                icon,
+                size: 17,
+                color: isSelected ? Colors.white : AppColors.textSecondary,
+              ),
+              const SizedBox(width: 6),
             ],
             Text(
               label,
@@ -223,7 +268,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
             border: Border.all(color: AppColors.glassBorder),
             boxShadow: [
               BoxShadow(
-                color: Colors.black.withValues(alpha:0.3),
+                color: Colors.black.withValues(alpha: 0.3),
                 blurRadius: 20,
                 offset: const Offset(0, 10),
               ),
@@ -257,7 +302,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                           gradient: LinearGradient(
                             colors: [
                               Colors.transparent,
-                              Colors.black.withValues(alpha:0.7),
+                              Colors.black.withValues(alpha: 0.7),
                             ],
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
@@ -286,14 +331,14 @@ class _WorkoutScreenState extends State<WorkoutScreen>
                                 children: [
                                   Flexible(
                                     child: _buildInfoChip(
-                                      Icons.timer_outlined,
+                                      Icons.timer_rounded,
                                       _getWorkoutDuration(workout.difficulty),
                                     ),
                                   ),
                                   const SizedBox(width: 10),
                                   Flexible(
                                     child: _buildInfoChip(
-                                      Icons.repeat,
+                                      Icons.repeat_rounded,
                                       '${_getWorkoutSets(workout.difficulty)}세트',
                                     ),
                                   ),
@@ -370,9 +415,9 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha:0.5),
+        color: Colors.black.withValues(alpha: 0.5),
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha:0.1)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -445,7 +490,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     return Container(
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [bgColor.withValues(alpha:0.8), bgColor],
+          colors: [bgColor.withValues(alpha: 0.8), bgColor],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -454,7 +499,7 @@ class _WorkoutScreenState extends State<WorkoutScreen>
         child: Container(
           padding: const EdgeInsets.all(28),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha:0.2),
+            color: Colors.white.withValues(alpha: 0.2),
             shape: BoxShape.circle,
           ),
           child: Icon(icon, size: 48, color: Colors.white),
@@ -463,82 +508,8 @@ class _WorkoutScreenState extends State<WorkoutScreen>
     );
   }
 
-  Widget _buildDifficultyBadge(String difficulty) {
-    final badgePath = ExerciseAssets.getDifficultyBadgePath(difficulty);
-
-    Color glowColor;
-    String label;
-    switch (difficulty) {
-      case 'BEGINNER':
-        glowColor = AppColors.beginnerGreen;
-        label = '초보자';
-        break;
-      case 'INTERMEDIATE':
-        glowColor = AppColors.intermediateOrange;
-        label = '중급자';
-        break;
-      case 'ADVANCED':
-        glowColor = AppColors.advancedRed;
-        label = '고급자';
-        break;
-      default:
-        glowColor = Colors.white;
-        label = difficulty;
-    }
-
-    if (badgePath.isNotEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha:0.4),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: glowColor.withValues(alpha:0.5)),
-          boxShadow: [
-            BoxShadow(
-              color: glowColor.withValues(alpha:0.5),
-              blurRadius: 12,
-              spreadRadius: 0,
-            ),
-          ],
-        ),
-        child: Image.asset(
-          badgePath,
-          height: 28,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            return _buildTextBadge(label, glowColor);
-          },
-        ),
-      );
-    }
-
-    return _buildTextBadge(label, glowColor);
-  }
-
-  Widget _buildTextBadge(String label, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [color, color.withValues(alpha:0.8)]),
-        borderRadius: BorderRadius.circular(20),
-        boxShadow: [
-          BoxShadow(
-            color: color.withValues(alpha:0.4),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.w600,
-          fontSize: 12,
-        ),
-      ),
-    );
-  }
+  Widget _buildDifficultyBadge(String difficulty) =>
+      DifficultyBadge(difficulty);
 
   String _getWorkoutDuration(String difficulty) =>
       TabataPreset.forDifficulty(difficulty).durationLabel;

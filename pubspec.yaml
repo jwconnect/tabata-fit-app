@@ -40,9 +40,13 @@ dependencies:
   audioplayers: ^6.1.0
   flutter_tts: ^4.2.0
   google_fonts: ^8.0.0
-  google_mobile_ads: ^7.0.0
-  flutter_local_notifications: ^20.0.0
-  timezone: ^0.10.0
+  # 9.x 로 올리지 말 것. google_mobile_ads 9.1.0 의 FLTAd_Internal.h /
+  # FLTAdPreloader.h 가 GoogleMobileAds.framework 의 PrivateHeaders 를
+  # include 해서 iOS 릴리스 빌드가 깨진다(SDK 13.7/13.9 양쪽 모두,
+  # CLANG_ALLOW_NON_MODULAR_INCLUDES 로도 우회 불가). Android 는 무관.
+  google_mobile_ads: ^8.0.0
+  flutter_local_notifications: ^22.3.1
+  timezone: ^0.11.1
   vibration: ^3.1.5
 
 dev_dependencies:
@@ -90,7 +94,6 @@ flutter:
   # To add assets to your application, add an assets section, like this:
   assets:
     - assets/images/
-    - assets/images/badge/
     - assets/images/exercises/
     - assets/images/icons/
     - assets/images/programs/

@@ -12,3 +12,7 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# AGP 9 부터 여기에도 빌드 산출물이 생긴다. 루트 .gitignore 의 /build/ 는
+# 최상위만 매칭해서 잡히지 않는다.
+build/

@@ -86,7 +86,7 @@ class SettingsScreen extends StatelessWidget {
                           icon: Icons.shuffle_rounded,
                           iconColor: AppColors.primaryRed,
                           title: '운동 순서 섞기',
-                          subtitle: '매 세션마다 순서를 무작위로',
+                          subtitle: '쉬운 운동부터 하되, 강도가 같은 운동끼리는 매번 다르게',
                           value: settingsProvider.shuffleExercises,
                           onChanged: (value) =>
                               settingsProvider.setShuffleExercises(value),

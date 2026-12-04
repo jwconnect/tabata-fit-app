@@ -7,6 +7,7 @@ import '../models/exercise.dart';
 import '../providers/timer_provider.dart';
 import '../providers/settings_provider.dart';
 import '../utils/app_theme.dart';
+import '../widgets/difficulty_badge.dart';
 import 'timer_screen.dart';
 
 class WorkoutDetailScreen extends StatefulWidget {
@@ -168,8 +169,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             gradient: LinearGradient(
               colors: [
                 Colors.transparent,
-                Colors.black.withValues(alpha:0.3),
-                Colors.black.withValues(alpha:0.7),
+                Colors.black.withValues(alpha: 0.3),
+                Colors.black.withValues(alpha: 0.7),
               ],
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
@@ -198,7 +199,9 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         gradient: LinearGradient(
           colors: [
             _getDifficultyColor(widget.workout.difficulty),
-            _getDifficultyColor(widget.workout.difficulty).withValues(alpha:0.7),
+            _getDifficultyColor(
+              widget.workout.difficulty,
+            ).withValues(alpha: 0.7),
           ],
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -213,7 +216,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             child: Container(
               padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha:0.2),
+                color: Colors.white.withValues(alpha: 0.2),
                 shape: BoxShape.circle,
               ),
               child: Icon(
@@ -277,9 +280,11 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
             decoration: BoxDecoration(
-              color: AppColors.primaryRed.withValues(alpha:0.1),
+              color: AppColors.primaryRed.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: AppColors.primaryRed.withValues(alpha:0.3)),
+              border: Border.all(
+                color: AppColors.primaryRed.withValues(alpha: 0.3),
+              ),
             ),
             child: Text(
               extraSets == 0
@@ -297,20 +302,20 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
               _buildInfoItem(
-                Icons.schedule,
+                Icons.timer_rounded,
                 '${totalTime ~/ 60}분',
                 '총 시간',
                 isDark,
               ),
               _buildDivider(isDark),
+              _buildInfoItem(Icons.bolt_rounded, '${workTime}초', '운동', isDark),
+              _buildDivider(isDark),
               _buildInfoItem(
-                Icons.fitness_center,
-                '${workTime}초',
-                '운동',
+                Icons.self_improvement_rounded,
+                '${restTime}초',
+                '휴식',
                 isDark,
               ),
-              _buildDivider(isDark),
-              _buildInfoItem(Icons.pause_circle, '${restTime}초', '휴식', isDark),
             ],
           ),
           const SizedBox(height: 8),
@@ -366,8 +371,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             ),
           ),
           IconButton(
-            onPressed:
-                value > min ? () => onChanged(value - step) : null,
+            onPressed: value > min ? () => onChanged(value - step) : null,
             icon: const Icon(Icons.remove_circle_outline),
             color: AppColors.primaryRed,
           ),
@@ -384,8 +388,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             ),
           ),
           IconButton(
-            onPressed:
-                value < max ? () => onChanged(value + step) : null,
+            onPressed: value < max ? () => onChanged(value + step) : null,
             icon: const Icon(Icons.add_circle_outline),
             color: AppColors.primaryRed,
           ),
@@ -443,7 +446,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                       step: 5,
                       isDark: isDark,
                       onChanged: (v) => setSheetState(
-                          () => draft = draft.copyWith(workTime: v)),
+                        () => draft = draft.copyWith(workTime: v),
+                      ),
                     ),
                     _buildStepperRow(
                       label: '휴식 시간',
@@ -454,14 +458,17 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                       step: 5,
                       isDark: isDark,
                       onChanged: (v) => setSheetState(
-                          () => draft = draft.copyWith(restTime: v)),
+                        () => draft = draft.copyWith(restTime: v),
+                      ),
                     ),
                     _buildStepperRow(
                       label: '세트 수',
                       value: draft.sets,
                       unit: '세트',
                       min: 4,
-                      max: 16,
+                      // 주말 풀세션이 20세트로 시작한다. 상한이 16이면 그 프로그램에서
+                      // 세트를 내릴 수는 있어도 원래 값으로 되돌릴 수 없다.
+                      max: 24,
                       step: 1,
                       isDark: isDark,
                       onChanged: (v) =>
@@ -560,7 +567,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         borderRadius: BorderRadius.circular(25),
         boxShadow: [
           BoxShadow(
-            color: AppColors.primaryRed.withValues(alpha:0.3),
+            color: AppColors.primaryRed.withValues(alpha: 0.3),
             blurRadius: 8,
             offset: const Offset(0, 3),
           ),
@@ -592,7 +599,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha:isDark ? 0.2 : 0.04),
+            color: Colors.black.withValues(alpha: isDark ? 0.2 : 0.04),
             blurRadius: 8,
             offset: const Offset(0, 2),
           ),
@@ -621,7 +628,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                           return Container(
                             color: _getDifficultyColor(
                               widget.workout.difficulty,
-                            ).withValues(alpha:0.2),
+                            ).withValues(alpha: 0.2),
                             child: Center(
                               child: Icon(
                                 Icons.fitness_center,
@@ -637,7 +644,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                       // 비디오가 있으면 재생 버튼 오버레이
                       if (hasVideo)
                         Container(
-                          color: Colors.black.withValues(alpha:0.3),
+                          color: Colors.black.withValues(alpha: 0.3),
                           child: Center(
                             child: Container(
                               decoration: BoxDecoration(
@@ -645,8 +652,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
                                 shape: BoxShape.circle,
                                 boxShadow: [
                                   BoxShadow(
-                                    color: AppColors.primaryRed.withValues(alpha:
-                                      0.5,
+                                    color: AppColors.primaryRed.withValues(
+                                      alpha: 0.5,
                                     ),
                                     blurRadius: 16,
                                     spreadRadius: 2,
@@ -721,9 +728,11 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: AppColors.accentYellow.withValues(alpha:isDark ? 0.15 : 0.1),
+        color: AppColors.accentYellow.withValues(alpha: isDark ? 0.15 : 0.1),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.accentYellow.withValues(alpha:0.3)),
+        border: Border.all(
+          color: AppColors.accentYellow.withValues(alpha: 0.3),
+        ),
       ),
       child: Column(
         children: widget.workout.tips
@@ -765,7 +774,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
         color: isDark ? AppColors.darkGray : Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha:0.1),
+            color: Colors.black.withValues(alpha: 0.1),
             blurRadius: 20,
             offset: const Offset(0, -5),
           ),
@@ -779,7 +788,7 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
             borderRadius: BorderRadius.circular(16),
             boxShadow: [
               BoxShadow(
-                color: AppColors.primaryRed.withValues(alpha:0.4),
+                color: AppColors.primaryRed.withValues(alpha: 0.4),
                 blurRadius: 12,
                 offset: const Offset(0, 4),
               ),
@@ -818,94 +827,8 @@ class _WorkoutDetailScreenState extends State<WorkoutDetailScreen> {
     );
   }
 
-  Widget _buildDifficultyBadge(String difficulty) {
-    final badgePath = ExerciseAssets.getDifficultyBadgePath(difficulty);
-
-    // 난이도별 글로우 색상
-    Color glowColor;
-    switch (difficulty) {
-      case 'BEGINNER':
-        glowColor = AppColors.beginnerGreen;
-        break;
-      case 'INTERMEDIATE':
-        glowColor = AppColors.intermediateOrange;
-        break;
-      case 'ADVANCED':
-        glowColor = AppColors.advancedRed;
-        break;
-      default:
-        glowColor = Colors.white;
-    }
-
-    if (badgePath.isNotEmpty) {
-      return Container(
-        padding: const EdgeInsets.all(8),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha:0.4),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: glowColor.withValues(alpha:0.6), width: 2),
-          boxShadow: [
-            // 외부 글로우
-            BoxShadow(
-              color: glowColor.withValues(alpha:0.7),
-              blurRadius: 16,
-              spreadRadius: 2,
-            ),
-            // 내부 그림자
-            BoxShadow(
-              color: Colors.black.withValues(alpha:0.4),
-              blurRadius: 6,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Image.asset(
-          badgePath,
-          height: 36,
-          fit: BoxFit.contain,
-          errorBuilder: (context, error, stackTrace) {
-            return _buildFallbackBadge(difficulty);
-          },
-        ),
-      );
-    }
-
-    return _buildFallbackBadge(difficulty);
-  }
-
-  Widget _buildFallbackBadge(String difficulty) {
-    String label;
-    switch (difficulty) {
-      case 'BEGINNER':
-        label = '초보자';
-        break;
-      case 'INTERMEDIATE':
-        label = '중급자';
-        break;
-      case 'ADVANCED':
-        label = '고급자';
-        break;
-      default:
-        label = difficulty;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha:0.2),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Colors.white.withValues(alpha:0.3)),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Colors.white,
-          fontWeight: FontWeight.bold,
-          fontSize: 14,
-        ),
-      ),
-    );
-  }
+  Widget _buildDifficultyBadge(String difficulty) =>
+      DifficultyBadge(difficulty, large: true);
 
   Color _getDifficultyColor(String difficulty) {
     switch (difficulty) {
@@ -964,7 +887,7 @@ class _PatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.white.withValues(alpha:0.05)
+      ..color = Colors.white.withValues(alpha: 0.05)
       ..style = PaintingStyle.fill;
 
     // 기하학적 패턴 그리기
@@ -1080,7 +1003,10 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                 decoration: BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Colors.black.withValues(alpha:0.7), Colors.transparent],
+                    colors: [
+                      Colors.black.withValues(alpha: 0.7),
+                      Colors.transparent,
+                    ],
                     begin: Alignment.topCenter,
                     end: Alignment.bottomCenter,
                   ),
@@ -1122,7 +1048,7 @@ class _FullScreenVideoPlayerState extends State<_FullScreenVideoPlayer> {
                       shape: BoxShape.circle,
                       boxShadow: [
                         BoxShadow(
-                          color: AppColors.primaryRed.withValues(alpha:0.5),
+                          color: AppColors.primaryRed.withValues(alpha: 0.5),
                           blurRadius: 20,
                           spreadRadius: 4,
                         ),

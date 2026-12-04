@@ -235,40 +235,27 @@ class TTSStrings {
   }
 }
 
-/// 음성 채널. 역할이 다른 음성이 서로를 자르지 않도록 분리한다.
-enum _Channel {
-  /// 구간 전환 안내 (준비/시작/휴식/정리운동/완료/10초) + 이어지는 운동명
-  announce,
-
-  /// 화면에 함께 표시되는 자세·호흡 팁
-  tip,
-
-  /// 강도 지시와 격려
-  cheer,
-
-  /// 5-4-3-2-1
-  countdown,
-}
-
 /// 타이머 사운드 서비스 (TTS + 시스템 사운드 + 햅틱)
-/// 우선순위 기반으로 중요 멘트가 끊기지 않도록 관리
+///
+/// 한국어(클립)는 재생마다 플레이어를 새로 만들어 어떤 음성도 다른 음성을
+/// 자르지 못하게 한다. 겹쳐 들리는 건 허용한다. 영어(TTS)는 엔진 하나를
+/// 공유하므로 우선순위(TTSPriority)로 조정한다.
 class SoundService {
   static final SoundService _instance = SoundService._internal();
   factory SoundService() => _instance;
   SoundService._internal();
 
   final FlutterTts _tts = FlutterTts();
-  /// 음성 채널. 채널이 다르면 서로 자르지 않고 겹쳐 재생된다.
-  /// 같은 채널 안에서는 나중 것이 이전 것을 대체한다(순차 조합에 필요).
-  ///
-  /// 하나의 플레이어를 공유하던 시절에는 우선순위가 낮은 쪽이 통째로 막혔다.
-  /// 예: 휴식 진입 음성이 최장 4.72초라 t=8 의 휴식 팁이 아예 안 들렸다.
-  final Map<_Channel, AudioPlayer> _players = {
-    for (final c in _Channel.values) c: AudioPlayer(),
-  };
 
-  AudioPlayer get _player => _players[_Channel.announce]!;
-  AudioPlayer get _countdownPlayer => _players[_Channel.countdown]!;
+  /// 카운트다운 전용 플레이어. 이것만 계속 살려둔다 —
+  /// 네이티브 플레이어를 미리 잡아둬야 재생 지연이 없고, 5-4-3-2-1 은
+  /// 시계라서 늦게 나오면 틀린 정보가 된다. 숫자가 앞 숫자를 대체하는 건
+  /// 메트로놈으로서 올바른 동작이다.
+  final AudioPlayer _countdownPlayer = AudioPlayer();
+
+  /// 재생 중인 클립 플레이어들. 클립마다 새로 만들기 때문에(_playClip 참고)
+  /// 중단할 대상을 여기서 들고 있어야 한다. 하나만 멈추면 나머지가 계속 울린다.
+  final Set<AudioPlayer> _livePlayers = {};
 
   bool _isInitialized = false;
   bool _isMuted = false;
@@ -331,12 +318,18 @@ class SoundService {
     await _tts.setPitch(1.0);
 
     // 네이티브 플레이어를 살려둬야 카운트다운 클립 재생 지연이 없다
-    await _player.setReleaseMode(ReleaseMode.stop);
+    await _countdownPlayer.setReleaseMode(ReleaseMode.stop);
 
     // 오디오 포커스를 잡지 않도록 한다. 기본값(Android: AudioFocus.gain,
     // iOS: mixWithOthers 없음)은 "내가 유일한 오디오"를 선언하는 설정이라
     // 클립이 재생되는 순간 운동 영상이 정지된다.
-    await _player.setAudioContext(
+    //
+    // 반드시 전역으로 걸어야 한다. setAudioContext 는 플레이어 단위라
+    // 플레이어 하나에만 걸면 나머지는 기본값(배타적 포커스)으로 남고,
+    // 그 플레이어가 재생을 시작하는 순간 OS 가 다른 플레이어에
+    // AUDIOFOCUS_LOSS 를 보내 재생 중이던 음성을 말 도중에 끊는다.
+    // 클립마다 플레이어를 새로 만들기 때문에 더더욱 전역이어야 한다.
+    await AudioPlayer.global.setAudioContext(
       AudioContext(
         android: const AudioContextAndroid(
           contentType: AndroidContentType.speech,
@@ -400,18 +393,19 @@ class SoundService {
   /// 우선순위 체크 - 현재 재생 중인 음성보다 우선순위가 높은지 확인
   bool _canSpeak(TTSPriority priority) {
     if (_isMuted) return false;
-    // 한국어는 역할별 채널로 재생돼 서로 자르지 않는다. 우선순위로 막으면
-    // 낮은 쪽이 통째로 사라진다(휴식 진입 4.72초에 t=8 팁이 묻히던 문제).
+    // 한국어는 클립마다 플레이어를 따로 만들어 서로 자르지 않는다.
+    // 우선순위로 막으면 낮은 쪽이 통째로 사라진다
+    // (휴식 진입 4.72초에 t=8 팁이 묻히던 문제).
     if (_useClips) return true;
     if (!_isSpeaking) return true;
 
-    // 영어는 TTS 단일 채널이라 우선순위가 여전히 필요하다
+    // 영어는 TTS 엔진 하나를 공유하므로 우선순위가 여전히 필요하다
     return priority.index > _currentPriority.index;
   }
 
   /// 현재 음성 중단 (더 높은 우선순위 음성을 위해)
   Future<void> _stopIfNeeded(TTSPriority newPriority) async {
-    // 한국어(클립)는 채널이 분리돼 있어 남의 재생을 끊지 않는다.
+    // 한국어(클립)는 재생마다 플레이어가 따로라 남의 재생을 끊지 않는다.
     if (_useClips) return;
     if (_isSpeaking && newPriority.index > _currentPriority.index) {
       await _tts.stop();
@@ -430,26 +424,37 @@ class SoundService {
   String? _exerciseClip(String? name) =>
       _useClips && name != null ? TTSStrings.exerciseClips[name] : null;
 
-  /// 재생 세대. 클립이 교체/중단되면 증가하고, 뒤늦게 깨어난 이전
-  /// _playClip 호출은 이 값이 어긋난 것을 보고 스스로 물러난다.
+  /// 중단 세대. **중단(_stopClip)에서만** 증가한다.
+  ///
+  /// 예전에는 재생을 시작할 때마다 올렸는데, 플레이어가 하나뿐이라
+  /// "새 재생 = 이전 것 선점"이 참이던 시절의 모델이었다. 플레이어가 여럿이
+  /// 된 뒤로는 남의 플레이어가 재생을 시작해도 카운터가 올라가서, 진행 중인
+  /// _playClip 이 선점당한 줄 알고 false 를 돌려줬다. 그러면 호출부의
+  /// `&&` 체인이 끊겨 "휴식! 다음," 뒤의 운동명이 통째로 사라졌다.
+  /// 이제 이 값이 어긋났다는 건 음소거·일시정지·리셋뿐이다.
   int _clipGeneration = 0;
 
   void _stopClip() {
     _clipGeneration++;
-    for (final p in _players.values) {
+    _countdownPlayer.stop();
+    for (final p in _livePlayers.toList()) {
       p.stop();
     }
   }
 
-  /// 클립을 끝까지 재생한다. 재생 도중 다른 클립에 선점됐으면 false —
-  /// 호출자는 뒷처리(상태 리셋, 이어지는 TTS)를 건너뛰어야 한다.
+  /// 클립을 끝까지 재생한다. 재생 도중 중단됐으면 false —
+  /// 호출자는 뒷처리(상태 리셋, 이어지는 클립)를 건너뛰어야 한다.
+  ///
+  /// 재생할 때마다 플레이어를 새로 만든다. 그래야 어떤 음성도 다른 음성을
+  /// 자르지 못한다 — 역할이 같아 연달아 나오는 경우(정리운동 팁이 t=30·28·25 에
+  /// 연속으로 뜬다)까지 포함해서. 체인의 순서는 await 이 지켜준다.
   Future<bool> _playClip(
     String name, {
     double volume = 1.0,
-    _Channel channel = _Channel.announce,
   }) async {
-    final player = _players[channel]!;
-    final gen = ++_clipGeneration;
+    final gen = _clipGeneration;
+    final player = AudioPlayer();
+    _livePlayers.add(player);
     try {
       // play() 이후에 구독하면 짧은 클립의 완료 이벤트를 놓칠 수 있어 먼저 잡아둔다.
       // then<void> 로 감싸는 이유: onPlayerComplete 는 Future<AudioEvent> 라
@@ -467,6 +472,10 @@ class SoundService {
       debugPrint('SoundService: 클립 "$name" 재생 실패 → $e');
       _resetSpeakingState();
       return false;
+    } finally {
+      // 정리하지 않으면 클립 하나당 네이티브 플레이어가 하나씩 샌다.
+      _livePlayers.remove(player);
+      await player.dispose();
     }
   }
 
@@ -477,17 +486,16 @@ class SoundService {
 
     if (_isMuted) return;
 
-    // 카운트다운은 팁/격려와 독립적으로 나간다. TTS 엔진은 클립 재생
-    // (audioplayers)과 별개 채널이라 서로 자르지 않고 겹쳐 들린다.
-    // 상태 머신(_isSpeaking/_currentPriority)도 건드리지 않으므로
-    // 재생 중인 팁 클립을 중단시키지 않는다.
+    // 카운트다운은 팁/격려와 독립적으로 나간다. 상태 머신
+    // (_isSpeaking/_currentPriority)도 건드리지 않으므로 재생 중인 클립을
+    // 중단시키지 않는다.
     //
     // ponytail: _tts 의 완료 핸들러는 전역이라, 클립이 재생되는 동안
     // 카운트다운 TTS 가 끝나면 _isSpeaking 을 앞당겨 풀 수 있다. 그래도
     // 클립 재생 자체는 멈추지 않고 팁 발생 빈도도 낮아 그대로 둔다.
-    // 문제가 되면 카운트다운 전용 AudioPlayer 를 하나 더 두면 된다.
     if (_useClips && seconds >= 1 && seconds <= 5) {
-      // 전용 플레이어라 상태 머신도, 다른 클립도 건드리지 않는다
+      // 유일하게 계속 살려두는 플레이어다. 매번 새로 만들면 생성 지연이
+      // 붙는데, 5-4-3-2-1 은 시계라서 늦으면 틀린 정보가 된다.
       try {
         await _countdownPlayer.play(AssetSource('sounds/count_$seconds.mp3'));
       } catch (e) {
@@ -559,7 +567,7 @@ class SoundService {
     if (_useClips && clipIndex < 8) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
       if (await _playClip('cheer_work_$n',
-          volume: 0.9, channel: _Channel.cheer)) {
+          volume: 0.9)) {
         _resetSpeakingState();
       }
       return;
@@ -600,7 +608,7 @@ class SoundService {
     if (_useClips && index < (_tipClipCounts[clipPrefix] ?? 0)) {
       final n = (index + 1).toString().padLeft(2, '0');
       if (await _playClip('${clipPrefix}_$n',
-          volume: 0.85, channel: _Channel.tip)) {
+          volume: 0.85)) {
         _resetSpeakingState();
       }
       return;
@@ -641,7 +649,7 @@ class SoundService {
     if (_useClips && clipIndex < 4) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
       if (await _playClip('cheer_final_$n',
-          volume: 0.9, channel: _Channel.cheer)) {
+          volume: 0.9)) {
         _resetSpeakingState();
       }
       return;
@@ -811,7 +819,7 @@ class SoundService {
     if (_useClips && clipIndex < 8) {
       final n = (clipIndex + 1).toString().padLeft(2, '0');
       if (await _playClip('cheer_cooldown_$n',
-          volume: 0.9, channel: _Channel.cheer)) {
+          volume: 0.9)) {
         _resetSpeakingState();
       }
       return;
@@ -1004,9 +1012,11 @@ class SoundService {
 
   void dispose() {
     _tts.stop();
-    for (final player in _players.values) {
+    _countdownPlayer.dispose();
+    for (final player in _livePlayers.toList()) {
       player.dispose();
     }
+    _livePlayers.clear();
     _isSpeaking = false;
     _currentPriority = TTSPriority.low;
   }

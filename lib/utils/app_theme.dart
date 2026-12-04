@@ -42,7 +42,7 @@ class AppColors {
   // Text Colors
   static const Color textPrimary = Color(0xFFFFFFFF);
   static const Color textSecondary = Color(0xFFB0B0C0);
-  static const Color textMuted = Color(0xFF6B6B80);
+  static const Color textMuted = Color(0xFF9090A6); // 카드(#1E1E2A) 위 5.3:1 — WCAG AA
 
   // Glass Effect Colors
   static const Color glassDark = Color(0x40000000);

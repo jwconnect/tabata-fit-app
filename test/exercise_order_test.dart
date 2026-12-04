@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tabata_fit/models/exercise.dart';
+import 'package:tabata_fit/models/workout.dart';
 import 'package:tabata_fit/providers/timer_provider.dart';
 
 /// 재생 순서(_playOrder) 검증. Random 에 고정 시드를 주입해 결정적으로 확인한다.
@@ -64,9 +66,10 @@ void main() {
     }
   });
 
-  test('10세트일 때 남는 2세트가 시드마다 달라진다 (비대칭 해소)', () {
-    final a = make(shuffle: true, sets: 10, seed: 1).playOrder.sublist(8);
-    final b = make(shuffle: true, sets: 10, seed: 7).playOrder.sublist(8);
+  test('10세트일 때 남는 2세트(앞쪽 워밍업)가 시드마다 달라진다', () {
+    // 남는 세트는 맨 앞에 쉬운 운동으로 붙는다. 강도가 같으면 셔플로 고른다.
+    final a = make(shuffle: true, sets: 10, seed: 1).playOrder.sublist(0, 2);
+    final b = make(shuffle: true, sets: 10, seed: 7).playOrder.sublist(0, 2);
     expect(a == b, isFalse);
   });
 
@@ -96,6 +99,91 @@ void main() {
     p.restartWorkout();
     p.pauseTimer();
     expect(p.playOrder.join(), before);
+  });
+
+  // ── 강도순 배치: 쉬운 운동을 앞에, 힘든 운동을 막판에 ──────────────────
+  // 마지막 세트 뒤에는 정리운동이 있으니 가장 힘든 건 끝에 몰아도 된다.
+
+  int lv(String name) => ExerciseAssets.intensityOf(name)!;
+
+  TimerProvider forProgram(Workout w,
+      {required bool shuffle, int seed = 1, int? sets}) {
+    final preset = w.preset;
+    final p = TimerProvider(random: Random(seed))
+      ..setMuted(true)
+      ..setVibrationEnabled(false);
+    p.setTimerSettings(
+      workTime: preset.workTime,
+      restTime: preset.restTime,
+      sets: sets ?? preset.sets,
+      prepareTime: preset.prepareTime,
+      cooldownTime: preset.cooldownTime,
+      exercises: w.instructions,
+      firstExerciseName: w.instructions.first,
+      shuffleExercises: shuffle,
+    );
+    return p;
+  }
+
+  test('모든 프로그램은 가장 쉬운 운동으로 시작해 가장 힘든 운동으로 끝난다', () {
+    for (final w in defaultWorkouts) {
+      final levels = w.instructions.map(lv);
+      final easiest = levels.reduce(min);
+      final hardest = levels.reduce(max);
+      for (final shuffle in [true, false]) {
+        for (var seed = 0; seed < 10; seed++) {
+          final order =
+              forProgram(w, shuffle: shuffle, seed: seed).playOrder;
+          final tag = '${w.name} shuffle=$shuffle seed=$seed $order';
+          expect(lv(order.first), easiest, reason: '시작이 쉽지 않음: $tag');
+          expect(lv(order.last), hardest, reason: '막판이 가장 힘들지 않음: $tag');
+          for (var i = 0; i < order.length - 1; i++) {
+            expect(order[i] == order[i + 1], isFalse,
+                reason: '같은 운동 연속: $tag');
+          }
+        }
+      }
+    }
+  });
+
+  test('운동 수와 세트 수가 같으면 강도가 한 번도 내려가지 않는다', () {
+    for (final w in defaultWorkouts
+        .where((w) => w.instructions.length == w.preset.sets)) {
+      for (var seed = 0; seed < 10; seed++) {
+        final levels =
+            forProgram(w, shuffle: true, seed: seed).playOrder.map(lv).toList();
+        for (var i = 0; i < levels.length - 1; i++) {
+          expect(levels[i], lessThanOrEqualTo(levels[i + 1]),
+              reason: '${w.name} seed=$seed 강도 $levels');
+        }
+      }
+    }
+  });
+
+  test('세트를 운동 수보다 줄여도 강도 오름차순은 유지된다', () {
+    // 상세 화면 타이머 조절에서 세트를 4까지 줄일 수 있다.
+    final w = defaultWorkouts.firstWhere((w) => w.id == 'tabata_intermediate');
+    for (var seed = 0; seed < 10; seed++) {
+      final order = forProgram(w, shuffle: true, seed: seed, sets: 5).playOrder;
+      expect(order.length, 5);
+      final levels = order.map(lv).toList();
+      for (var i = 0; i < levels.length - 1; i++) {
+        expect(levels[i], lessThanOrEqualTo(levels[i + 1]),
+            reason: 'seed=$seed 강도 $levels');
+      }
+    }
+  });
+
+  test('순서만 바뀌고 타바타 구성(시간·휴식·세트)은 그대로다', () {
+    for (final w in defaultWorkouts) {
+      final p = forProgram(w, shuffle: true);
+      expect(p.playOrder.length, w.preset.sets, reason: w.name);
+      expect(p.currentPreset.workTime, w.preset.workTime, reason: w.name);
+      expect(p.currentPreset.restTime, w.preset.restTime, reason: w.name);
+      expect(p.currentPreset.sets, w.preset.sets, reason: w.name);
+      expect(p.currentPreset.totalSeconds, w.preset.totalSeconds,
+          reason: w.name);
+    }
   });
 
   test('운동 목록이 비어도 크래시하지 않는다', () {
